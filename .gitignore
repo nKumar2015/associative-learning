@@ -1,0 +1,24 @@
+# Environments / tooling
+.venv/
+.direnv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
+
+# Downloaded datasets and precomputed embeddings
+data/
+*.parquet
+*.npy
+*.npz
+
+# Checkpoints / logs
+checkpoints/
+wandb/
+outputs/
+*.log
+
+# OS / editor
+.DS_Store
+*.swp
