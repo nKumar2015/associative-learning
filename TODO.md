@@ -75,8 +75,12 @@ embedded regardless of the speaker split, since images are not speaker-partition
 - AudioMNIST's shipped test set is only **1/12 female (8%)**, so gender analysis on it is
   near-meaningless. Our own split must be **speaker-disjoint AND gender-balanced**.
 - `speaker_id` is a **string** (`'01'`, `'33'`, ...) — zero-padded, so sort as strings or cast.
-- Each AudioMNIST speaker contributes exactly 500 clips (50/digit). Audio is 8000 Hz
-  (`0xbb80`), mono, 16-bit — same as FSDD, so the resample-to-16kHz path is shared.
+- Each AudioMNIST speaker contributes exactly 500 clips (50/digit). AudioMNIST audio is
+  **48 kHz** mono 16-bit (verified `0xbb80` = 48000, *not* 8000) — resample 48k→16k for AST.
+  FSDD, by contrast, is genuinely 8 kHz. Use `soxr` (3x faster than `scipy.resample_poly`).
+- **No librosa mel needed:** `ASTFeatureExtractor` computes the log-Mel itself — feed it
+  16 kHz float waveform and it returns `input_values` (B, 1024, 128). Resampling is the only
+  audio preprocessing required.
 
 ## Constraints discovered during recon
 
@@ -114,9 +118,56 @@ shim entirely. Not yet tested.
   `input_features`. `ASTModel.forward` takes `input_values`. Time-first layout.
 - `ViTImageProcessor` returns `pixel_values` (1, 3, 224, 224); MNIST 28×28 grayscale must be
   replicated to 3-channel RGB before processing.
-- Both encoders emit **768-d** pooled output.
-- Transformer checkpoint load reports "UNEXPECTED classifier.*" keys for AST — expected
-  (classification head dropped when using the bare encoder).
+- Both encoders emit **768-d** output.
+
+### Audio padding: masking is required (bug found & fixed)
+
+AST pads every clip to **1024 mel frames = 10.24 s**, but AudioMNIST clips average
+**0.654 s** (range 0.429–0.838). That is **~94% padding** — mean-pooling over tokens
+averages ~6 real frames with ~1210 silent ones, so all clips collapse toward a common
+vector (cosine between arbitrary clips was 0.97).
+
+Diagnosis: for digit *d*, same-digit cosine exceeded different-digit by only **+0.006**
+— essentially no signal survived. Correct audio digit probe on the full speaker-disjoint
+test set was **0.667**, far below the image side's 0.819.
+
+**Fix:** build an attention mask over AST tokens from each clip's true length, pass it to
+`ASTModel`, and mean-pool with the same mask. Token layout is
+`index = 2 + f * 101 + t` (2 CLS, then 12 frequency bins with time varying fastest),
+established **empirically** by correlating per-token activations with clip duration — the
+high-variance tokens cluster at `t` ∈ [0, 6], matching the ~5.5 real time-tokens per clip.
+
+Measured on a speaker-disjoint train(4000) -> test(3000) digit probe:
+
+| Pooling | Accuracy | same-minus-diff gap |
+|---|---|---|
+| plain mean (unmasked) | 0.779 | +0.009 |
+| **masked mean** | **0.819** | **+0.044** |
+| CLS token | 0.677 | +0.074 |
+
+Masked mean wins on accuracy and separation. Controlled by `AUDIO_MASK_PADDING` (default on).
+
+### Pooling: `pooler_output` is NOT usable (bug found & fixed)
+
+**Do not use `pooler_output` for either encoder.** Verified against the checkpoints:
+
+| Checkpoint | Head present | Pooler weights |
+|---|---|---|
+| `google/vit-base-patch16-224` | `classifier.weight/bias` (1000-class) | **absent** |
+| `MIT/ast-finetuned-audioset-10-10-0.4593` | `classifier.dense/layernorm` (527-class) | **absent** |
+
+Neither checkpoint contains `pooler.dense.*`, so `pooler_output` is a **randomly
+initialised** projection — silently non-deterministic between runs and semantically
+meaningless. The load report flags it as `pooler.dense.weight | MISSING`.
+
+**Fix in use:** mean-pool `last_hidden_state` over the token/time axis (`config.POOLING`,
+default `"mean"`). Uses only pretrained weights, is deterministic, and is symmetric across
+the two modalities. Verified: two consecutive runs produce bit-identical embeddings, and
+same-digit images are more cosine-similar (0.740) than different-digit (0.644).
+
+- The transformer bodies are still pretrained and frozen; only the *pooling* changed.
+- `classifier.*` keys loading as `UNEXPECTED` is expected — classification heads are
+  dropped when using the bare encoder.
 
 ### Throughput (RTX 4070 Laptop, power-saving mode — will be faster in performance mode)
 

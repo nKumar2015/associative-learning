@@ -8,10 +8,16 @@ __pycache__/
 *.py[cod]
 
 # Downloaded datasets and precomputed embeddings
-data/
+# `data/*` (not `data/`) so the negations below can re-include the manifest:
+# git will not re-include anything under an excluded *directory*.
+# Ordering matters — the negations must come last. Do not reorder.
+data/*
 *.parquet
 *.npy
 *.npz
+!data/embeddings/
+data/embeddings/*
+!data/embeddings/MANIFEST.json
 
 # Checkpoints / logs
 checkpoints/
