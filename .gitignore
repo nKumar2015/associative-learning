@@ -19,6 +19,12 @@ wandb/
 outputs/
 *.log
 
+# Secrets / local config (.env.example is committed as the template)
+.env
+.env.*
+!.env.example
+
 # OS / editor
 .DS_Store
+Thumbs.db
 *.swp
