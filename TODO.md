@@ -6,17 +6,84 @@ Status legend: `[ ]` pending · `[~]` in progress · `[x]` done · `[!]` blocked
 
 - **Encoders:** PyTorch + HuggingFace — frozen ViT-base (images) and AST (audio), 768-d each.
   Faithful to `research.md` (Task B). Installed via `uv`; coexists with `jax[cuda12]`.
+- **Audio dataset: AudioMNIST** (`gilkeyio/AudioMNIST` on HF) — what `research.md` prescribes.
+  Chosen over FSDD because FSDD's 6 speakers are **all male**, so gender generalization
+  could not be tested. AudioMNIST has 60 speakers (48M/12F) + age/accent metadata.
+- **Image dataset: MNIST** (`ylecun/mnist`).
 - **Storage:** HF-only. Embeddings live in a HuggingFace dataset repo.
   Git tracks `data/embeddings/MANIFEST.json` + the generation script only.
 - **`research.md` is frozen** — read-only reference, never edited. Deviations are recorded here.
 
+## Pairing model (corrected)
+
+Embeddings are stored **once per unique sample**; training pairs are formed at training time
+by combinatorial index sampling. Pair count is therefore *not* a measure of dataset size.
+
+Pairing is a **Cartesian product and fully symmetric**:
+
+```
+P_d = images_d × clips_d        (per digit d)
+```
+
+Both directions are first-class targets — `this image → any of these clips` and
+`this clip → any of these images` — and they are the two directions of pattern completion
+(image→audio, audio→image) arising from the *same* joint attractor.
+
+Because P is a product, the marginal value of one more sample on a side equals the count on
+the other side:
+
+| | value of +1 sample |
+|---|---|
+| ∂P/∂(images) | `clips_d` |
+| ∂P/∂(clips) | `images_d` |
+
+So with 2,000 images and 50 clips per digit, one more **clip** buys 2,000 new pairs whereas
+one more **image** buys only 50 — audio is the higher-value marginal addition. Equivalently,
+for a fixed storage budget `V = images + clips`, pairs are maximized at a **balanced**
+allocation `images = clips = V/2`.
+
+Concrete headroom with a speaker-disjoint AudioMNIST split (hold out 12 of 60 speakers,
+gender-balanced) against full MNIST:
+
+| Split | images/digit | clips/digit | pairs/digit | total pairs |
+|---|---|---|---|---|
+| train | 6,000 | 2,400 | 14.4 M | 144 M |
+| test | 1,000 | 600 | 0.6 M | 6 M |
+
+Stored vectors are tiny by comparison: 70,000 image + 30,000 audio embeddings = 100,000 vectors
+≈ **307 MB at 768-d fp32 (≈ 154 MB fp16)** — trivial for HF. Note all 70,000 MNIST images are
+embedded regardless of the speaker split, since images are not speaker-partitioned.
+
+- Caveat: frozen encoders are deterministic, so a reused sample yields a bit-identical vector
+  on either side. Diversity across pairs therefore comes from *both* sides equally; re-encoding
+  the same sample adds no new information regardless of modality.
+- **Deeper limitation:** MNIST and AudioMNIST share only a *label*, never an instance — there
+  is no image of a "3" that was spoken as that same "3". This is **label-mediated** rather than
+  instance-level cross-modal binding. Valid for the proposal's toy validation, but it must be
+  stated, and instance-level claims would require a genuinely paired dataset (e.g. Flickr-SoundNet).
+
+## Dataset splits (both shipped splits leak — must rebuild)
+
+| Dataset | Shipped split | Rows | Speakers | Female |
+|---|---|---|---|---|
+| AudioMNIST | train (3 files) | 24,000 | 48 | 12 |
+| AudioMNIST | test | 6,000 | 12 | **1** |
+| FSDD | train / test | 2,700 / 300 | 6 / 6 (same speakers) | 0 |
+
+- Both datasets ship **speaker-leaking** splits — every FSDD speaker is in train *and* test, and
+  AudioMNIST's test speakers come from the same population as train.
+- AudioMNIST's shipped test set is only **1/12 female (8%)**, so gender analysis on it is
+  near-meaningless. Our own split must be **speaker-disjoint AND gender-balanced**.
+- `speaker_id` is a **string** (`'01'`, `'33'`, ...) — zero-padded, so sort as strings or cast.
+- Each AudioMNIST speaker contributes exactly 500 clips (50/digit). Audio is 8000 Hz
+  (`0xbb80`), mono, 16-bit — same as FSDD, so the resample-to-16kHz path is shared.
+
 ## Constraints discovered during recon
 
-- FSDD shipped split is **NOT speaker-disjoint** — all 6 speakers appear in train *and* test.
-  Must build our own split or cross-modal eval is contaminated by voice identity.
 - No `pyarrow`/`datasets`/`librosa`/`soundfile`/`torch`/`transformers`/`timm` installed yet.
-- No HF token in env or cache — item 2 is blocked until a token is provided.
-- FSDD audio is mono 8kHz, ~0.74s. AST expects 16kHz / 128-mel → requires resampling + mel.
+- FSDD/AudioMNIST audio is mono 8kHz. AST expects 16kHz / 128-mel → resample + mel required.
+- HF dataset repo `nkumar5/associative-learning-embeddings` is **private** — teammates need
+  collaborator access added, a read token alone is insufficient.
 
 ## Environment findings (resolved)
 
