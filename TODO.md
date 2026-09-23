@@ -18,6 +18,53 @@ Status legend: `[ ]` pending · `[~]` in progress · `[x]` done · `[!]` blocked
 - No HF token in env or cache — item 2 is blocked until a token is provided.
 - FSDD audio is mono 8kHz, ~0.74s. AST expects 16kHz / 128-mel → requires resampling + mel.
 
+## Environment findings (resolved)
+
+### CUDA library conflict — Nix cuDNN vs torch's bundled cuDNN
+
+Installing the encoder stack exposed a three-way CUDA conflict on the Nix dev machine:
+
+| Source | cuDNN | CUDA |
+|---|---|---|
+| Nix shell (on `LD_LIBRARY_PATH`, wins) | 9.22.0.52 | 12.9 |
+| pip, pulled by **jax[cuda12]** | 9.26.0.51 | 12.x |
+| pip, pulled by **torch 2.14.0+cu130** | 9.24.0.43 | 13.x |
+
+Symptom: `conv2d` fails with `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED`; torch reports
+"compiled against (9,24,0) but found runtime (9,22,0)". Note matmul still worked — only
+cuDNN-backed ops (conv) fail, which is exactly ViT's patch-embedding layer.
+
+**Fix in use:** a Linux-only bootstrap that prepends torch's bundled `nvidia/*/lib` dirs to
+`LD_LIBRARY_PATH` and re-execs once. Verified after fix: torch loads cuDNN 9.24, conv2d works,
+and **JAX keeps its GPU**. No-op on Windows/macOS, so teammates are unaffected.
+
+**Alternative considered:** pin torch to a cu12 build to match the Nix cuDNN, avoiding the
+shim entirely. Not yet tested.
+
+### Encoder API notes (transformers 5.17.0)
+
+- `ASTFeatureExtractor` returns **`input_values`** (1, 1024, 128) — *not* the older
+  `input_features`. `ASTModel.forward` takes `input_values`. Time-first layout.
+- `ViTImageProcessor` returns `pixel_values` (1, 3, 224, 224); MNIST 28×28 grayscale must be
+  replicated to 3-channel RGB before processing.
+- Both encoders emit **768-d** pooled output.
+- Transformer checkpoint load reports "UNEXPECTED classifier.*" keys for AST — expected
+  (classification head dropped when using the bare encoder).
+
+### Throughput (RTX 4070 Laptop, power-saving mode — will be faster in performance mode)
+
+| Encoder | Batch | Precision | Throughput |
+|---|---|---|---|
+| ViT | 256 | fp16 | **512 img/s** |
+| AST | 64–128 | fp32 | **~21 clip/s** |
+
+AST is ~25× slower than ViT and is the pipeline bottleneck. Full MNIST (70k) ≈ 2.3 min;
+FSDD (3k) ≈ 2.4 min. AST dominates cost — consider fp16 and batched mel precomputation.
+
+**Memory:** 8 GB GPU **OOMs with both models resident** simultaneously. Load encoders
+sequentially (finish all images, free, then audio) or use a smaller batch size.
+
+
 ## Reference numbers (for sizing / expectations)
 
 | Dataset | Rows | Notes |
