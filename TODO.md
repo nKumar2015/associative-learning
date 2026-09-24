@@ -207,22 +207,19 @@ no zero rows, exact per-class balance on audio, zero speaker/key overlap between
 Audio by gender: female 0.826, male 0.800 — no meaningful degradation, so digit signal is not
 gender-dependent. This is the sanity floor of the frozen encoders, not a result about the core.
 
-### Cross-modal geometry is absent (expected, and the project's raison d'être)
+### Zero-shot cross-modal comparison (superseded — see alignment study below)
 
-Probing retrieval directly between the two spaces gives **exactly chance (0.1)**:
+Comparing the two spaces *with no map fitted* gives exactly chance (0.1):
 
 - raw image–audio cosine ≈ 0.01–0.03 (near-orthogonal)
 - no-map centroid retrieval: 0.100 (chance)
 - diagonal (0.028) == off-diagonal (0.028) centroid similarity
 
-This is **not** a bug: within-modality retrieval through the identical code path scores
-0.813 / 0.815, so the measurement is sound. Two independently pretrained frozen encoders
-occupy unrelated spaces — ViT knows nothing of AST's geometry. This is precisely the gap the
-symmetric recurrent core is meant to close, hence it is the motivating starting condition.
-
-The linear-alignment diagnostic (0.075) is inconclusive: fitting 10 class centroids in 768-d
-with arbitrary regularisation is underpowered, so treat it as "not yet demonstrated" rather
-than "impossible". A tuned (e.g. Procrustes) check would settle it if needed.
+This is **not** a bug — within-modality retrieval through the identical code path scores
+0.813 / 0.815, so the measurement is sound. But it also says nothing about whether the spaces
+are *related*, since translating between spaces is exactly what a fitted map does. The
+alignment study below supersedes this: with a linear map fitted, the same task reaches 0.94.
+Keep this paragraph only as the description of the zero-shot / no-alignment baseline.
 
 ### Cosine structure: anisotropy must be removed before interpreting
 
@@ -253,6 +250,66 @@ across the speaker-disjoint test split, so this is not memorisation.
 2. The narrow cone also means two *different* spaces can appear deceptively similar in raw
    cosine, so the near-orthogonal image–audio result (~0.01–0.03) is only meaningful once
    measured against those internal baselines.
+
+### Cross-modal geometry IS linearly recoverable (supersedes the earlier note)
+
+> **Correction.** An earlier version of this file claimed cross-modal geometry was "absent by
+> design" based on chance-level retrieval *without* an alignment map. That was wrong. The
+> spaces are not unrelated — they are related by a *linear* map; the earlier test simply never
+> tried to fit one. Details and evidence below.
+
+**Why the earlier test failed:** comparing two independently pretrained frozen spaces with no
+map (nearest-centroid between raw image and audio vectors) is chance **by construction** —
+translating between spaces is exactly what a map does. Zero-shot cross-space comparison says
+nothing about linear recoverability.
+
+**Correct protocol:** mean-centre per modality (train statistics, to remove the anisotropy cone),
+L2-normalise, fit the map on **train speakers only**, evaluate on the **speaker-disjoint test
+split**. Association is label-mediated, so pairs are a random image matched to a random
+same-digit audio clip.
+
+| Method | img→aud | aud→img | Notes |
+|---|---|---|---|
+| no map (raw centroids) | 0.100 | 0.100 | chance |
+| Procrustes (orthogonal, 20k pairs) | 0.787 | 0.760 | best *rotation* only |
+| **ridge linear (20k pairs, λ=1)** | **0.949** | 0.932 | best *general* linear map |
+| ridge, test-speaker centroids | 0.918 | — | audio test speakers never seen |
+| low-rank k=10 / 32 / 128 | 0.567 / 0.821 / 0.908 | — | monotone in rank |
+| shallow MLP (2×512, GELU) | 0.958 | — | vs 0.949 linear → only +0.009 |
+
+**Robustness checks (all passed):**
+- Stable across seeds (0,1,2) and fit sizes (5k, 20k): 0.900–0.951.
+- Evaluated against **test-speaker** audio centroids: 0.918 (not a train-centroid artifact).
+- **Leakage control:** shuffling the audio pairing collapses the map to exactly **0.100**, so
+  the accuracy is genuine cross-modal transfer, not memorisation.
+
+**Fair ceiling (same protocol, supervised linear probes on labels):**
+
+| Probe | Accuracy |
+|---|---|
+| image→image (supervised) | 0.971 |
+| audio→audio (supervised) | 0.977 |
+| **image→audio via linear map** | **0.936** |
+
+So the linear map at 0.936 nearly saturates what is linearly decodable within either modality
+alone (0.971/0.977). Note this is *higher* than the unsupervised nearest-centroid baselines
+(0.811/0.813) because supervision is a different task.
+
+**Interpretation - this is the real bar for the EqProp core:**
+
+1. A **single linear layer** already aligns the two frozen spaces to ~0.94. Nonlinearity adds
+   almost nothing (MLP 0.958 vs linear 0.949).
+2. Therefore "can the core bind modalities?" is **not** a sufficient research question — a
+   trivial baseline passes it. The core must be justified on what a static linear map *cannot*
+   do: attractor-based pattern completion from partial cues, denoising, capacity limits,
+   continual learning without forgetting, O(1)-memory training.
+3. Cross-modal retrieval should be reported with the linear baseline alongside, never against
+   chance alone.
+
+**Metric caveat:** RSA on 10 class centroids is underpowered and misleading here — it returns
+r = −0.157 even for a control pair with an *exact* linear map (residual 0.0000). Rotation-
+invariant metrics (RSA, CKA, Procrustes) read low because the true map is general, not
+orthogonal; ridge reads high. Do not use RSA/CKA at this sample size to conclude "unrelated".
 
 ### Reproducibility: pin encoder revisions
 
