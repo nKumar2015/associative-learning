@@ -2,6 +2,67 @@
 
 Status legend: `[ ]` pending · `[~]` in progress · `[x]` done · `[!]` blocked
 
+---
+
+## TARGET DEFINITION (locked) — the project's success criterion
+
+> **Amendment to `research.md`.** The proposal is ambiguous between two readings of "pattern
+> completion". We adopt (B). `research.md` is frozen and unedited; this supersedes its framing
+> for evaluation purposes.
+
+**(A) Associative memory** (classical Hopfield) — retrieve a *stored* pattern from a degraded
+cue. Retrieval only; generalizes to stored patterns alone. This is what the proposal's Modern
+Hopfield / AiT sections describe.
+
+**(B) Robust learned cross-modal map** (adopted) — given *any* input including **novel, unseen**
+items, recover the other modality from a **degraded** cue. This is the actual research goal.
+
+**The model must:**
+
+1. **Reconstruct across modalities, both directions** — image → audio and audio → image.
+2. **Generalize to unseen items** — evaluated on held-out speakers and held-out images,
+   never on stored/trained patterns.
+3. **Tolerate degraded cues** — incomplete, masked, or corrupted images *and* audio, not just
+   complete single-modality inputs.
+
+### Why (B) — and why it rescues the thesis
+
+Measured on full-cue, seen-instance retrieval, a **single linear map already reaches 0.94**
+(see the alignment study below), and nonlinearity adds only +0.009. So "can the core bind
+modalities?" is **not** a sufficient research question — a trivial baseline passes it.
+
+A linear map has **no mechanism for partial cues at all**: it is undefined when handed half an
+image. That is a genuine structural gap, so (B) gives the energy-based core a defensible
+advantage rather than a baseline it already loses to. The proposal's own claim — "retrieving
+complete multimodal configurations from partial unisensory cues" — points the same way.
+
+### Scope decisions
+
+- **Degradation axis is decided at generation/eval time, not by stored embeddings.** Masked or
+  corrupted *pixels* require re-encoding through the frozen encoder at evaluation time; the
+  cached `.npz` files cannot express a masked input. Pipeline must support re-encoding from raw
+  data with a degradation function applied first.
+- **Reconstruction output: embedding space (default).** Producing audible audio needs an
+  inversion of AST (vocoder / decoder head) that the proposal does not budget for. Treated as
+  a stretch goal; see open questions.
+- **Metric:** nearest-neighbour accuracy in the target modality for retrieval, plus a
+  degradation curve (accuracy vs. cue fraction retained). A retarget metric is used rather than
+  raw cosine, since cross-space cosines are not comparable.
+
+### Baselines that must be reported alongside (not chance)
+
+| Baseline | Why it is required |
+|---|---|
+| **Linear map + imputation** | Fair comparison for partial cues; a plain linear map cannot do them, so it would "win" trivially and meaninglessly |
+| InfoNCE dual encoder | Proposal's standard baseline |
+| DEQ (`jaxopt.Broyden`) | Proposal's Alternative A |
+| Echo State Network | Proposal's Alternative B |
+
+**Reporting rule:** never report cross-modal accuracy against chance alone (0.1). The linear
+alignment figure is the honest floor.
+
+---
+
 ## Decisions (locked)
 
 - **Encoders:** PyTorch + HuggingFace — frozen ViT-base (images) and AST (audio), 768-d each.
@@ -376,10 +437,45 @@ symptom. Prefer redirecting long jobs to a file rather than piping through `tail
 
 ---
 
+## 6. Degraded-cue + generalization harness (REQUIRED by the target definition)
+
+This is new work created by adopting target (B). Without it there is no way to measure the
+project's actual claim, so it is a prerequisite for evaluating the core.
+
+- [ ] 6.1 Define degradation functions
+  - images: random patch masking, pixel dropout, occlusion, additive noise
+  - audio: time-frame masking, frequency-band masking, waveform noise, truncation
+  - parameterised by a **retained-fraction** so results plot as a curve, not a single point
+- [ ] 6.2 Re-encoding path: apply degradation to raw MNIST/AudioMNIST *before* the frozen
+      encoder, so masked pixels/frames are genuinely absent (cached `.npz` cannot express this)
+- [ ] 6.3 Cache degraded variants, or encode on the fly — decide based on cost (AST ~21 clips/s)
+- [ ] 6.4 Unseen-item protocol: evaluate on held-out speakers AND held-out images; assert no
+      test key appears in training
+- [ ] 6.5 Metrics: target-modality nearest-neighbour accuracy, plus degradation curves
+      (accuracy vs retained fraction), reported per modality and per direction
+- [ ] 6.6 **Linear-map-with-imputation baseline** for a fair partial-cue comparison
+- [ ] 6.7 Sanity baseline: measure the trivial floor (retrieve by image-side class statistics)
+      to confirm the task is not solvable without the cue
+
+## 7. Reconstruction output (stretch — decide scope)
+
+- [ ] 7.1 Decide: embedding-space reconstruction only, or audible output?
+- [ ] 7.2 If audible: train/invert a decoder (vocoder) from AST embeddings to waveform.
+      Nontrivial and **not budgeted in the proposal** — treat as stretch, not core.
+- [ ] 7.3 If embedding-only: state clearly in the writeup that "reconstruction" means
+      recovering the target embedding, not the waveform, and avoid implying audible output.
+
+---
+
 ## Open questions
 
 - ~~Which speaker(s) to hold out for the test split?~~ **Resolved:** 12 of 60, gender-balanced.
 - ~~MNIST subsample size?~~ **Resolved:** all 70k (154 MB fp16 equivalent on HF).
 - HF dataset repo visibility — currently **private**; make public or add collaborators?
-- Consider a Procrustes/tuned alignment check to establish whether a linear map *could*
-  bridge the two frozen spaces (current linear probe was underpowered).
+- ~~Could a linear map bridge the frozen spaces?~~ **Resolved:** yes, 0.94 — see alignment study.
+- **Decoder scope:** embedding-space only, or add a vocoder for audible reconstruction? Affects
+  the timeline materially; the proposal does not budget for it.
+- **Degradation realism:** synthetic masks (patch/time-band) versus something closer to real
+  sensor failure. Synthetic is standard and reproducible; note the limitation either way.
+- **Class-count ceiling:** 10 classes in 768-d is linearly easy. Does (B) need a harder
+  dataset (more classes, or genuinely instance-paired data) to be convincing?
