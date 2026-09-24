@@ -467,6 +467,77 @@ project's actual claim, so it is a prerequisite for evaluating the core.
 
 ---
 
+## 8. Decoder + reconstruction (RESOLVED — route 1, trained heads)
+
+**Decision:** core operates on **pooled 768-d vectors**; reconstruction to mel/waveform goes
+through a **separately trained decoder head**. The core is never token-level.
+
+### Why pooled, not token-level
+
+The core's state is `s = [image rep | audio rep]` and its symmetric `W` grows as `N²`:
+
+| Representation | N | `W` params | fp32 |
+|---|---|---|---|
+| **pooled (chosen)** | 1,536 | 2.4 M | **9 MB** |
+| image tokens + unpadded audio | 208,128 | 4.3e10 | **173 GB** |
+| all tokens, padded | 1,083,648 | 1.2e12 | 4.7 TB |
+
+An 8 GB GPU supports dense `W` only to `N ≈ 44k`, so token-level is infeasible dense by ~4
+orders of magnitude. (A factorised/LSE formulation storing patterns rather than `W` would change
+this — see open questions — but it is not on the critical path.)
+
+### Feasibility: measured, both directions work
+
+Trained decoder heads from pooled embeddings (scripts in `experiments/`):
+
+| | Image (ViT → 28×28 pixels) | Audio (AST → 64×128 log-mel) |
+|---|---|---|
+| Variance explained | **0.538** | **0.618** |
+| Per-sample correlation | **0.810** | **0.754** |
+| Digit decodable from *reconstruction* | **0.849** | **0.484** |
+| Digit decodable from *ground truth* | 0.831 | 0.468 |
+
+Reconstruction preserves essentially all class-relevant information (in both cases it matches
+or slightly exceeds ground truth, i.e. it is not the bottleneck). So route 1 is not a
+compromise — pooled embeddings carry enough to rebuild usable mel/pixels.
+
+- Mel → waveform needs no new model: mel round-trip error is only 6–9%, and pseudo-inverse +
+  Griffin-Lim gives ~0.22–0.38 spectral error. Set against ~1.5–1.8 for phase-loss alone.
+- **There is no frozen decoder to use.** ViT/AST are frozen *encoders* only; inversion is not
+  what they were trained for. The decoder is a component we train.
+
+### Modality-agnostic core (generality argument)
+
+The core only ever sees `embedding_A → embedding_B`, so it is agnostic to which encoders
+produced them. Swapping an encoder pair is a config change, not a rewrite:
+
+- strengthens the claim: the method learns **any** paired data, not just ViT/AST specifics
+- decouples results from encoder-side confounds (we hit three: random pooler, padding
+  dilution, anisotropy cone — all encoder artefacts, all capable of masquerading as findings)
+- allows a fully-reconstructive pipeline with pretrained decode paths, e.g. a neural audio
+  codec (`encodec`, `dac` — not yet installed) or an image VAE
+
+- [ ] 8.1 Train + save the image decoder head (ViT 768 → 28×28)
+- [ ] 8.2 Train + save the audio decoder head (AST 768 → 64×128 log-mel)
+- [ ] 8.3 Mel → waveform stage (pseudo-inverse + Griffin-Lim); verify perceptually
+- [ ] 8.4 Quality metrics for reconstruction: spectral distance + digit-preservation probe
+      (not raw waveform correlation — phase-free reconstruction does not align sample-wise)
+- [ ] 8.5 Make encoder pair configurable to demonstrate modality-agnosticism
+
+### Encoder choice (settled)
+
+Classic CNN vs ViT makes no difference to cross-modal alignability:
+
+| Image encoder | Dim | img→aud (train→test) |
+|---|---|---|
+| ViT-base (pretrained) | 768 | 0.949 |
+| ResNet-18 (classic CNN) | 512 | 0.947 |
+
+So the effect is a property of the task, not of transformer encoders. **Keep ViT + AST**
+(doc-faithful) — switching would cost dimension for no gain. `experiments/encoder_ablation.py`.
+
+---
+
 ## Open questions
 
 - ~~Which speaker(s) to hold out for the test split?~~ **Resolved:** 12 of 60, gender-balanced.
