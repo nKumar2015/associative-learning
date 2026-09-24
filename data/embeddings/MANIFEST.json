@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "created_utc": "2026-09-24T02:28:00.546017+00:00",
+  "git_sha": "48d77b2",
+  "encoders": {
+    "image": "google/vit-base-patch16-224",
+    "audio": "MIT/ast-finetuned-audioset-10-10-0.4593",
+    "frozen": true,
+    "pooling": "mean",
+    "audio_mask_padding": true
+  },
+  "embedding": {
+    "dim": 768,
+    "dtype": "float32"
+  },
+  "source_datasets": {
+    "images": "ylecun/mnist",
+    "audio": "gilkeyio/AudioMNIST"
+  },
+  "split": {
+    "method": "speaker-disjoint, gender-balanced",
+    "seed": 0,
+    "test_speakers": [
+      "01",
+      "02",
+      "22",
+      "25",
+      "28",
+      "36",
+      "38",
+      "41",
+      "43",
+      "57",
+      "58",
+      "59"
+    ],
+    "train_speakers": [
+      "03",
+      "04",
+      "05",
+      "06",
+      "07",
+      "08",
+      "09",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "23",
+      "24",
+      "26",
+      "27",
+      "29",
+      "30",
+      "31",
+      "32",
+      "33",
+      "34",
+      "35",
+      "37",
+      "39",
+      "40",
+      "42",
+      "44",
+      "45",
+      "46",
+      "47",
+      "48",
+      "49",
+      "50",
+      "51",
+      "52",
+      "53",
+      "54",
+      "55",
+      "56",
+      "60"
+    ],
+    "audio": {
+      "name": "audiomnist",
+      "n_samples": 30000,
+      "train": {
+        "n_samples": 24000,
+        "n_speakers": 48,
+        "gender_counts": {
+          "male": 21000,
+          "female": 3000
+        },
+        "label_counts": {
+          "0": 2400,
+          "1": 2400,
+          "2": 2400,
+          "3": 2400,
+          "4": 2400,
+          "5": 2400,
+          "6": 2400,
+          "7": 2400,
+          "8": 2400,
+          "9": 2400
+        }
+      },
+      "test": {
+        "n_samples": 6000,
+        "n_speakers": 12,
+        "gender_counts": {
+          "male": 3000,
+          "female": 3000
+        },
+        "label_counts": {
+          "0": 600,
+          "1": 600,
+          "2": 600,
+          "3": 600,
+          "4": 600,
+          "5": 600,
+          "6": 600,
+          "7": 600,
+          "8": 600,
+          "9": 600
+        },
+        "speakers": [
+          "01",
+          "02",
+          "22",
+          "25",
+          "28",
+          "36",
+          "38",
+          "41",
+          "43",
+          "57",
+          "58",
+          "59"
+        ]
+      }
+    }
+  },
+  "counts": {
+    "image_train": 60000,
+    "image_test": 10000,
+    "audio_train": 24000,
+    "audio_test": 6000,
+    "train_speakers": 48,
+    "test_speakers": 12
+  },
+  "shapes": {
+    "image_train": [
+      60000,
+      768
+    ],
+    "image_test": [
+      10000,
+      768
+    ],
+    "audio_train": [
+      24000,
+      768
+    ],
+    "audio_test": [
+      6000,
+      768
+    ]
+  },
+  "hf_dataset_repo": "nkumar5/associative-learning-embeddings",
+  "hf_dataset_revision": "main"
+}

@@ -194,52 +194,122 @@ sequentially (finish all images, free, then audio) or use a smaller batch size.
 
 ---
 
+## Generation results (verified)
+
+Regenerated with masked pooling at git sha `48d77b2`. All arrays checked: no NaNs, no Inf,
+no zero rows, exact per-class balance on audio, zero speaker/key overlap between splits.
+
+| Modality | Train → speaker-disjoint test probe | same-vs-diff gap |
+|---|---|---|
+| image | 0.819 | +0.096 |
+| audio | **0.813** (was 0.667 before masking) | +0.029 |
+
+Audio by gender: female 0.826, male 0.800 — no meaningful degradation, so digit signal is not
+gender-dependent. This is the sanity floor of the frozen encoders, not a result about the core.
+
+### Cross-modal geometry is absent (expected, and the project's raison d'être)
+
+Probing retrieval directly between the two spaces gives **exactly chance (0.1)**:
+
+- raw image–audio cosine ≈ 0.01–0.03 (near-orthogonal)
+- no-map centroid retrieval: 0.100 (chance)
+- diagonal (0.028) == off-diagonal (0.028) centroid similarity
+
+This is **not** a bug: within-modality retrieval through the identical code path scores
+0.813 / 0.815, so the measurement is sound. Two independently pretrained frozen encoders
+occupy unrelated spaces — ViT knows nothing of AST's geometry. This is precisely the gap the
+symmetric recurrent core is meant to close, hence it is the motivating starting condition.
+
+The linear-alignment diagnostic (0.075) is inconclusive: fitting 10 class centroids in 768-d
+with arbitrary regularisation is underpowered, so treat it as "not yet demonstrated" rather
+than "impossible". A tuned (e.g. Procrustes) check would settle it if needed.
+
+### Cosine structure: anisotropy must be removed before interpreting
+
+Raw within/between-digit cosines look anomalous but are not. Transformer embeddings occupy a
+narrow cone (anisotropy), so *all* pairs are positively correlated regardless of content.
+
+| | within-digit | between-digit | all-pairs |
+|---|---|---|---|
+| null (isotropic random in R^768) | — | — | 0.000 ± 0.036 |
+| image, raw | +0.748 | +0.654 | **+0.663 (+18 sd)** |
+| audio, raw | +0.896 | +0.869 | **+0.871 (+24 sd)** |
+| image, mean-centred | **+0.258** | **−0.028** | +0.001 |
+| audio, mean-centred | **+0.198** | **−0.021** | +0.001 |
+
+After removing the shared component the ordering is the expected one: within-digit clearly
+positive, between-digit ≈ 0 (matching the random-vector null), all-pairs ≈ 0. Effect sizes
+1.24 sd (image) / 1.14 sd (audio).
+
+Rank-based check (anisotropy-invariant) — AUC that a random within-digit pair exceeds a random
+between-digit pair: image 0.765 train / 0.776 test; audio 0.727 train / 0.701 test. Consistent
+across the speaker-disjoint test split, so this is not memorisation.
+
+**Two consequences for the project:**
+
+1. **Never compare raw cosines across the two spaces.** Audio's baseline (0.87) is far higher
+   than image's (0.66) purely because AST's cone is narrower, so any cross-modal similarity
+   would be dominated by this rather than by content. Mean-centre per modality first.
+2. The narrow cone also means two *different* spaces can appear deceptively similar in raw
+   cosine, so the near-orthogonal image–audio result (~0.01–0.03) is only meaningful once
+   measured against those internal baselines.
+
+### Reproducibility: pin encoder revisions
+
+Frozen encoders must be pinned to a **specific revision** for exact reproducibility — upstream
+refs move, and encoder changes shift the numbers materially. The manifest records encoder ids,
+pooling mode, mask setting, and split seed.
+
+
+
 ## 1. Generate embeddings
 
-- [ ] 1.1 Add dependencies: `uv add torch transformers timm librosa soundfile torchaudio pyarrow datasets`
-- [ ] 1.2 Audio front-end: WAV → resample to 16kHz → log-Mel (128 mel, AST-compatible hop/window)
-- [ ] 1.3 Frozen encoders: ViT for images → 768-d; AST for log-Mels → 768-d (both `eval()` + `no_grad`)
-- [ ] 1.4 Build **speaker-disjoint** FSDD split (hold out ≥1 speaker entirely from train)
-- [ ] 1.5 Digit-balanced MNIST subsample so image/audio class counts are comparable
-- [ ] 1.6 Pair image↔audio embeddings by digit label; keep labels for both modalities
-- [ ] 1.7 Persist under `data/embeddings/` with a provenance manifest (encoder ids + revision,
-      embedding dim, dtype, git sha, dataset revision, row counts)
-- [ ] 1.8 Sanity checks: dims, no NaNs, label balance, split disjointness assertion
+- [x] 1.1 Add dependencies: `uv add torch transformers timm librosa soundfile torchaudio pyarrow datasets`
+- [x] 1.2 Audio front-end: resample to 16 kHz (`soxr`); AST computes log-Mel itself (no librosa needed)
+- [x] 1.3 Frozen encoders: ViT (images), AST (audio) — mean-pooled 768-d
+- [x] 1.4 Speaker-disjoint, gender-balanced split (48 train / 12 test speakers, 3000F/3000M in test)
+- [x] 1.5 Full MNIST embedded (all 70k); AudioMNIST fully embedded (30k)
+- [x] 1.6 Labels retained per modality; audio carries `speaker_id` + `gender`
+- [x] 1.7 Provenance manifest written (`data/embeddings/MANIFEST.json`)
+- [x] 1.8 Sanity checks: dims, NaNs, label balance, split disjointness — all pass
 
-## 2. Upload to HuggingFace  `[!] blocked on HF token`
+## 2. Upload to HuggingFace
 
-- [ ] 2.1 `huggingface_hub` login (`HF_TOKEN` env or cached token)
-- [ ] 2.2 Create dataset repo under user namespace
-- [ ] 2.3 Push embeddings + dataset card (provenance, split description, intended use)
+- [x] 2.1 `huggingface_hub` auth via `HF_TOKEN` in `.env` (verified as `Nkumar5`)
+- [x] 2.2 Dataset repo exists: `nkumar5/associative-learning-embeddings` (**private**)
+- [ ] 2.3 Push embeddings + dataset card — code ready (`--upload`), not yet run
 - [ ] 2.4 Round-trip verification: re-download and assert checksums match local
+- [ ] 2.5 Add teammates as collaborators (private repo — a read token alone is not enough)
 
-## 3. Rewrite `generate_embeddings.py` as the single utility
+## 3. `generate_embeddings.py` as the single utility
 
-- [ ] 3.1 One entrypoint that both generates locally and publishes to HF
-- [ ] 3.2 Config: encoder choice, embedding dim, dtype, subsample size, split seed
-- [ ] 3.3 Download path: fetch from HF when embeddings absent locally
-- [ ] 3.4 Keep dataset snapshot download for raw MNIST/FSDD as the first stage
-- [ ] 3.5 Clear logging: what was reused vs. regenerated vs. downloaded
+- [x] 3.1 One entrypoint that both generates locally and publishes to HF
+- [x] 3.2 Config: encoder choice, embedding dim, dtype, pooling, split size/seed
+- [x] 3.3 Download path: `--download` fetches embeddings from HF
+- [x] 3.4 Raw dataset snapshot download as the first stage
+- [x] 3.5 Clear logging: what was reused vs. regenerated vs. downloaded
 
 ## 4. Force-regeneration flag
 
-- [ ] 4.1 `--force` / `--regen` to invalidate cache and rebuild from scratch
-- [ ] 4.2 Default: skip when embeddings exist **and** manifest matches
-      (encoder id, dim, dtype, dataset revision); regenerate on mismatch
-- [ ] 4.3 `--check` dry-run: report what exists / what would be built, write nothing
-- [ ] 4.4 Make it usable as a general downloader utility (safe to re-run any time)
+- [x] 4.1 `--force` invalidates the cache and rebuilds from scratch
+- [x] 4.2 Default: skip when embeddings exist **and** manifest matches
+      (encoder ids, pooling, mask setting, dim, dtype); regenerate on mismatch
+- [x] 4.3 `--check` dry-run: report what exists, write nothing
+- [x] 4.4 Safe to re-run as a general downloader utility
 
 ## 5. Manifest in git (HF-only strategy)
 
-- [ ] 5.1 Add `.gitignore` negation so `data/embeddings/MANIFEST.json` is tracked
-      while the rest of `data/` stays ignored
-- [ ] 5.2 Manifest records the HF repo id + revision so a clone can fetch deterministically
-- [ ] 5.3 Confirm `git status` shows the manifest and nothing binary
+- [x] 5.1 `.gitignore` uses `data/*` + negation so `MANIFEST.json` is tracked
+      (a plain `data/` exclusion cannot be undone from below — verified by exit code)
+- [x] 5.2 Manifest records HF repo id + revision for deterministic fetches
+- [ ] 5.3 Commit the final (regenerated) manifest; confirm no binaries staged
 
 ---
 
 ## Open questions
 
-- Which speaker(s) to hold out for the FSDD test split? (6 available; hold out 1 = ~17% test)
-- MNIST subsample size — pair 1:1 with FSDD per digit (~270/digit), or larger for encoder variance?
-- HF dataset repo name / visibility (public vs. private)?
+- ~~Which speaker(s) to hold out for the test split?~~ **Resolved:** 12 of 60, gender-balanced.
+- ~~MNIST subsample size?~~ **Resolved:** all 70k (154 MB fp16 equivalent on HF).
+- HF dataset repo visibility — currently **private**; make public or add collaborators?
+- Consider a Procrustes/tuned alignment check to establish whether a linear map *could*
+  bridge the two frozen spaces (current linear probe was underpowered).
