@@ -1,0 +1,115 @@
+# TASKS — Cross-Modal Associative Memory
+
+**Goal.** Train a symmetric recurrent core (Equilibrium Propagation) that maps between frozen
+image and audio embeddings, such that it can recover one modality from a **degraded** cue of
+the other — and generalize to **unseen** items.
+
+Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-only):
+`research.md`.
+
+---
+
+## Status at a glance
+
+| Area | Status |
+|---|---|
+| Embedding pipeline (generate, verify, publish) | ✅ Done |
+| Decoder feasibility | ✅ Prototyped |
+| **The core (EqProp)** | ⬜ **Not started — largest piece** |
+| Degradation harness | ⬜ Not started |
+| Baselines | ⬜ Not started |
+| Evaluation + writeup | ⬜ Not started |
+
+**Foundation is ready.** 100k verified embeddings (70k MNIST images, 30k AudioMNIST clips,
+768-d) are on HuggingFace. You do **not** need a GPU to start — a Read token is enough.
+
+```bash
+git clone <repo> && cd associative-learning
+uv sync
+cp .env.example .env        # add your HF_TOKEN (Read token is enough)
+uv run generate_embeddings.py --download
+```
+
+---
+
+## A. The core — Equilibrium Propagation  ← critical path
+
+The main research contribution. Highest risk: the proposal itself flags convergence stability
+as the primary failure mode.
+
+- [ ] Energy function + symmetric weight matrix over the joint 1,536-d state
+- [ ] `jax.lax.while_loop` equilibrium solver (with iteration cap so a bad batch can't hang)
+- [ ] `jax.custom_vjp` — free phase in forward, nudged phase in backward
+- [ ] **Symmetric nudging** (free, +β, −β) — required to cancel finite-β gradient bias
+- [ ] `vmap` + `jit` the training step
+- [ ] Truncated-BPTT fallback (if EqProp proves unstable)
+- [ ] Convergence diagnostics: iterations to equilibrium, divergence rate
+
+## B. Degradation harness  ← required to measure the actual claim
+
+Without this, there is no way to test the project's goal.
+
+- [ ] Degradation functions, parameterised by *retained fraction*:
+  - images: patch masking, occlusion, pixel dropout, noise
+  - audio: time-frame masking, frequency-band masking, truncation
+- [ ] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking)
+- [ ] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
+- [ ] Metrics: target-modality retrieval accuracy vs retention, both directions
+
+## C. Decoders  ← mildly specified, feasibility proven
+
+Turns embeddings back into something human-checkable. Already prototyped at 0.54–0.62
+variance explained.
+
+- [ ] Image decoder head (ViT 768 → 28×28 pixels)
+- [ ] Audio decoder head (AST 768 → log-mel)
+- [ ] Mel → waveform (pseudo-inverse + Griffin-Lim — no new model needed)
+- [ ] Reconstruction quality metrics (spectral distance, digit-preservation probe)
+
+## D. Baselines  ← required for any credible claim
+
+- [ ] **Linear map + imputation** — the fair partial-cue comparison. *Do this early*; it is
+  cheap and sets the bar.
+- [ ] InfoNCE dual encoder (proposal's standard baseline)
+- [ ] DEQ via `jaxopt.Broyden` (proposal's Alternative A)
+- [ ] Echo State Network (proposal's Alternative B)
+
+## E. Evaluation & writeup
+
+- [ ] Degradation curves for all methods on the same protocol
+- [ ] Reconstruction examples (listenable audio, viewable images)
+- [ ] Ablations: symmetric vs plain nudging, energy function variants
+- [ ] Writeup, including the stated limitations below
+
+---
+
+## Decisions already settled (don't relitigate)
+
+| Decision | Choice | Why |
+|---|---|---|
+| Target | Robust degraded-cue completion on **unseen** items | Full-cue retrieval is solved by a linear map |
+| Audio dataset | AudioMNIST (60 speakers, 48M/12F) | FSDD is all-male; AudioMNIST is what the proposal names |
+| Encoders | ViT + AST, **frozen** | Doc-faithful; ResNet-18 scores the same (0.947 vs 0.949) |
+| Core state | **Pooled 768-d vectors** | Token-level `W` would be 173 GB vs 9 MB |
+| Reconstruction | Trained decoder heads | No pretrained decoder exists for ViT/AST |
+
+## Things we learned the hard way (save yourself the time)
+
+- **Never use `pooler_output`.** Neither checkpoint ships pooler weights — it would be a
+  *random* projection. We mean-pool `last_hidden_state`.
+- **AST padding must be masked.** Clips are 0.65 s but AST pads to 10.24 s; unmasked pooling is
+  94% silence and collapses all clips together (audio probe 0.78 → 0.67).
+- **Mean-centre before comparing cosines.** Raw embeddings sit in a narrow cone (+0.66 image /
+  +0.87 audio), so raw cosines are meaningless and *not comparable between modalities*.
+- **Both shipped dataset splits leak speakers.** We rebuilt ours (48 train / 12 test speakers,
+  gender-balanced). The upstream AudioMNIST test set is 8% female.
+- **Report against the linear baseline (0.94), not chance (0.10).** Quoting chance would be
+  misleading — a single linear layer already aligns the two spaces.
+
+## Known limitations (must appear in the writeup)
+
+- MNIST and AudioMNIST share only a **label**, never an instance — this is *label-mediated*
+  association, not true instance-level binding. Genuine pairing would need e.g. Flickr-SoundNet.
+- Degradation is **synthetic** (masks/noise), not real sensor failure.
+- 10 classes in 768-d is linearly easy; the core's advantage rests on degraded cues, not
+  full-cue retrieval.

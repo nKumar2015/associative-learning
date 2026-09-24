@@ -4,6 +4,14 @@ Cross-modal (image ↔ audio) associative memory via symmetric recurrent network
 trained with Equilibrium Propagation. See `research.md` for the full proposal
 and `TODO.md` for current work.
 
+## Documents
+
+| File | Purpose |
+|---|---|
+| `TASKS.md` | **Start here** — task breakdown for the team |
+| `research.md` | Original proposal (frozen, read-only) |
+| `TODO.md` | Detailed working log: decisions, findings, debugging history |
+
 ## Setup
 
 Requires **Python 3.12+** and [uv](https://docs.astral.sh/uv/).
