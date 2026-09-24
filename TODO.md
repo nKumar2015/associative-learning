@@ -260,6 +260,18 @@ Frozen encoders must be pinned to a **specific revision** for exact reproducibil
 refs move, and encoder changes shift the numbers materially. The manifest records encoder ids,
 pooling mode, mask setting, and split seed.
 
+### `--upload` re-generated needlessly (bug found & fixed)
+
+The cache guard read `if not force and manifest_matches(...) and not upload: return`, so
+`--upload` *skipped the skip* and recomputed all 100k embeddings (~25 min) before uploading.
+Now the cache is reused whenever it is current, independent of `--upload`, and a matching
+manifest uploads the existing files directly. `--check` also reports `cache usable`.
+
+Debugging note: this looked like a stalled upload partly because the invocation was piped to
+`tail`, which buffers until exit and produced no output — two independent causes for one
+symptom. Prefer redirecting long jobs to a file rather than piping through `tail`.
+
+
 
 
 ## 1. Generate embeddings
@@ -276,9 +288,10 @@ pooling mode, mask setting, and split seed.
 ## 2. Upload to HuggingFace
 
 - [x] 2.1 `huggingface_hub` auth via `HF_TOKEN` in `.env` (verified as `Nkumar5`)
-- [x] 2.2 Dataset repo exists: `nkumar5/associative-learning-embeddings` (**private**)
-- [ ] 2.3 Push embeddings + dataset card — code ready (`--upload`), not yet run
-- [ ] 2.4 Round-trip verification: re-download and assert checksums match local
+- [x] 2.2 Dataset repo: `nkumar5/associative-learning-embeddings` (**private**)
+- [x] 2.3 Pushed embeddings + dataset card — 285 MB, 4 `.npz` + manifest + README
+- [x] 2.4 Round-trip verified: all 5 checksums match local; downloaded arrays are
+      valid, float32, no NaNs, 10 classes each
 - [ ] 2.5 Add teammates as collaborators (private repo — a read token alone is not enough)
 
 ## 3. `generate_embeddings.py` as the single utility

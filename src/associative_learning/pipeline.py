@@ -145,6 +145,23 @@ def manifest_matches(path: Path) -> bool:
     )
 
 
+def _artifacts_present() -> bool:
+    """True when every expected .npz exists and is non-empty."""
+    expected = ["image_train", "image_test", "audio_train", "audio_test"]
+    return all(
+        (p := config.EMBEDDINGS_DIR / f"{n}.npz").exists() and p.stat().st_size > 0
+        for n in expected
+    )
+
+
+def _load_manifest_and_upload() -> None:
+    """Upload existing local embeddings using the current manifest."""
+    from . import hf
+
+    manifest = json.loads(config.MANIFEST_PATH.read_text())
+    hf.upload(config.EMBEDDINGS_DIR, manifest)
+
+
 # --------------------------------------------------------------------------
 # Encode + write
 # --------------------------------------------------------------------------
@@ -183,17 +200,33 @@ def run(force: bool = False, upload: bool = False, check: bool = False) -> None:
     # -- check mode -------------------------------------------------------
     if check:
         ok = manifest_matches(config.MANIFEST_PATH)
+        present = _artifacts_present()
         print(f"manifest: {'valid' if ok else 'missing or stale'} ({config.MANIFEST_PATH})")
+        print(f"artifacts present: {present}")
         local = sorted(config.EMBEDDINGS_DIR.glob("*.npz")) if config.EMBEDDINGS_DIR.exists() else []
         print(f"local .npz files: {len(local)}")
         for p in local:
             print(f"  - {p.name} ({p.stat().st_size/1e6:.1f} MB)")
+        print(f"cache usable: {ok and present}")
         print(f"target HF repo: {config.HF_DATASET_REPO}")
         print(f"HF token: {'present' if config.HF_TOKEN else 'MISSING'}")
         return
 
-    if not force and manifest_matches(config.MANIFEST_PATH) and not upload:
-        print("Embeddings present and manifest matches. Use --force to regenerate.")
+    # Reuse cached embeddings whenever they are current, regardless of whether
+    # we then upload. (Previously `and not upload` here forced a full ~25 min
+    # regeneration before every upload.)
+    cache_ok = (
+        not force
+        and manifest_matches(config.MANIFEST_PATH)
+        and _artifacts_present()
+    )
+
+    if cache_ok:
+        if upload:
+            print("Embeddings present and manifest matches — uploading as-is.")
+            _load_manifest_and_upload()
+        else:
+            print("Embeddings present and manifest matches. Use --force to regenerate.")
         return
 
     # -- 1. raw data ------------------------------------------------------
