@@ -23,12 +23,40 @@ Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-o
 **Foundation is ready.** 100k verified embeddings (70k MNIST images, 30k AudioMNIST clips,
 768-d) are on HuggingFace. You do **not** need a GPU to start — a Read token is enough.
 
+## Quick start
+
 ```bash
 git clone <repo> && cd associative-learning
 uv sync
 cp .env.example .env        # add your HF_TOKEN (Read token is enough)
-uv run generate_embeddings.py --download
+
+uv run generate_embeddings.py --download   # ~285 MB, one time
+uv run pytest                              # 12 sanity checks, ~1s
+uv run ruff check .                        # lint
 ```
+
+First thing to try — a smoke run of the training template (verifies data, tracking and
+result-writing all work on your machine, in seconds):
+
+```bash
+uv run python src/associative_learning/train_template.py --smoke --group smoke --tag <you>
+```
+
+### What's in the box (use it, don't rebuild it)
+
+| Import | Use |
+|---|---|
+| `from associative_learning import data` | `data.load_all("train")` → (image, audio); `data.sample_pairs(...)` → digit-matched batches |
+| `from associative_learning import tracking` | `Tracker(...)` for wandb, `save_result(...)` for durable records, `METRIC_*` canonical names |
+| `from associative_learning import config` | every setting, loaded from `.env` |
+| `src/associative_learning/train_template.py` | **copy this** rather than writing a training loop from scratch |
+
+**Do not write your own loader or pairing logic.** Pairing is a Cartesian product over digits
+(see `TODO.md`); if experiments pair differently, their results stop being comparable.
+
+`experiments/` holds the analysis scripts behind the numbers in `TODO.md`
+(alignment study, encoder ablation, decoder feasibility) — they are throwaway-style
+scripts, excluded from lint, and are useful as worked examples of the data API.
 
 ---
 
@@ -87,7 +115,20 @@ variance explained.
 
 - [x] Embedding pipeline, HF dataset, env template
 - [x] Experiment tracking (see below)
+- [x] Shared data API (`associative_learning.data`) + training template
+- [x] Test suite (`tests/`, 12 fast checks) and lint (`ruff`)
 - [ ] Result comparison script (`results/*.json` → tables/plots)
+
+### Testing
+
+```bash
+uv run pytest        # fast, no GPU, no network (skips data checks if not downloaded)
+uv run ruff check .  # lint
+```
+
+`tests/test_sanity.py` guards invariants already broken once: mask padding on,
+don't use `pooler_output`, the split is speaker-disjoint and gender-balanced, pairs are
+digit-matched. Add a test when you fix a bug; several of these exist for exactly that reason.
 
 ### Experiment tracking — how we all log to one place
 

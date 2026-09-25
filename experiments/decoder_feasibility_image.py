@@ -1,9 +1,15 @@
 """Does a trained decoder recover MNIST pixels from pooled ViT embeddings?
 Cheap: ViT is fast and MNIST is tiny. Establishes route 1 is symmetric."""
 import sys; sys.path.insert(0,'/home/nakul/projects/associative-learning/src')
-import numpy as np, torch, torch.nn as nn, io
+import io
+
+import numpy as np
+import torch
+import torch.nn as nn
 from PIL import Image
+
 from associative_learning import datasets
+
 dev=torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 E='/home/nakul/projects/associative-learning/data/embeddings/'
 itr=np.load(E+'image_train.npz',allow_pickle=False); ite=np.load(E+'image_test.npz',allow_pickle=False)

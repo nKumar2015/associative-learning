@@ -20,8 +20,9 @@ import sys
 
 sys.path.insert(0, "/home/nakul/projects/associative-learning/src")
 
-import numpy as np
 from pathlib import Path
+
+import numpy as np
 
 E = Path("/home/nakul/projects/associative-learning/data/embeddings")
 L = lambda n: np.load(E / f"{n}.npz", allow_pickle=False)  # noqa: E731
@@ -182,6 +183,7 @@ print("\n[6] Nonlinear shallow MLP (bounds what a small nonlinear net achieves)"
 try:
     import torch
     import torch.nn as nn
+
     from associative_learning import encoders
 
     dev = encoders.resolve_device()

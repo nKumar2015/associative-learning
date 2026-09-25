@@ -3,9 +3,13 @@
 Tests the crux of route 1: if the pooled embedding retains enough information,
 tier-2/3 reconstruction is feasible via a trained head. If not, no decoder helps.
 """
-import sys, io, wave; sys.path.insert(0,'/home/nakul/projects/associative-learning/src')
-import numpy as np, torch, torch.nn as nn, torchaudio
-from associative_learning import datasets, config
+import sys; import io; import wave; sys.path.insert(0,'/home/nakul/projects/associative-learning/src')
+import numpy as np
+import torch
+import torch.nn as nn
+import torchaudio
+
+from associative_learning import datasets
 
 dev = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 E='/home/nakul/projects/associative-learning/data/embeddings/'

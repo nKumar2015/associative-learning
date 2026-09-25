@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from associative_learning import config, pipeline  # noqa: E402
+from associative_learning import pipeline  # noqa: E402
 
 
 def main() -> int:

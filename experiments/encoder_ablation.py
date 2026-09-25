@@ -1,8 +1,12 @@
 """Clean ablation: does linear cross-modal alignability depend on the encoder?
 Uses CACHED embeddings (no re-encoding); only new encoding is ResNet on MNIST."""
 import sys; sys.path.insert(0,'/home/nakul/projects/associative-learning/src')
-import numpy as np, torch, torch.nn as nn
 from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+
 from associative_learning import datasets
 from associative_learning import encoders as enc
 
@@ -42,7 +46,7 @@ for name, Xtr,Xte,ytr_,yte_, dim in [('ViT (pretrained, cached)',Xi,Xt,yi,yti,76
 # ResNet-18, encoded fresh on train/test
 dev=enc.resolve_device()
 def encode_resnet(split,n):
-    from torchvision.models import resnet18, ResNet18_Weights
+    from torchvision.models import ResNet18_Weights, resnet18
     m=resnet18(weights=ResNet18_Weights.DEFAULT); m.fc=nn.Identity(); m=m.eval().to(dev)
     mean=torch.tensor([.485,.456,.406],device=dev).view(1,3,1,1); std=torch.tensor([.229,.224,.225],device=dev).view(1,3,1,1)
     S=datasets.load_mnist(split)[:n]; out=[]

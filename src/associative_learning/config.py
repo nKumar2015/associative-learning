@@ -23,6 +23,12 @@ def apply_cuda_libfix() -> None:
     """
     if not sys.platform.startswith("linux") or os.environ.get(LIBFIX_DONE):
         return
+    # Under pytest, skip the re-exec: it happens after pytest redirects stdout,
+    # so pytest's own output is discarded and the run looks silently successful.
+    # Tests do not need cuDNN, so this is safe; GPU tests should run as scripts
+    # (or set _ASSOC_LIBFIX_DONE=1 after applying the fix themselves).
+    if "pytest" in sys.modules:
+        return
     try:
         import nvidia
     except ImportError:
@@ -43,7 +49,22 @@ def apply_cuda_libfix() -> None:
         return
     os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(dirs + ([cur] if cur else []))
     os.environ[LIBFIX_DONE] = "1"
-    os.execv(sys.executable, [sys.executable, *sys.argv])
+
+    # Flush before exec: os.execv replaces the process, so anything still
+    # buffered would be silently discarded (this made `pytest` print nothing).
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    # Rebuild argv from sys.orig_argv rather than sys.argv: the latter is only
+    # valid for normal script runs (-c includes the code as an element, and
+    # callers may have overwritten it).
+    orig = getattr(sys, "orig_argv", None)
+    if orig:
+        os.execv(sys.executable, list(orig))
+    elif sys.argv and sys.argv[0] and not sys.argv[0].startswith("-"):
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+    # No usable argv: fall back to ctypes preloading, already attempted above.
+    # (Not executing anything is safer than exec'ing a bad command line.)
 
 
 apply_cuda_libfix()

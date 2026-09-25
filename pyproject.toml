@@ -1,7 +1,7 @@
 [project]
 name = "associative-learning"
 version = "0.1.0"
-description = "Add your description here"
+description = "Cross-modal associative memory via symmetric recurrent networks (Equilibrium Propagation)"
 readme = "README.md"
 authors = [
     { name = "Nakul Kumar", email = "nak.ak2015@gmail.com" }
@@ -38,3 +38,26 @@ associative-learning = "associative_learning:main"
 [build-system]
 requires = ["uv_build>=0.12.17,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["experiments"]
+
+[tool.ruff.lint]
+# Sensible defaults; E501 (line length) is handled by the formatter.
+# E702/E701 (semicolons / one-line-colon) are disabled: dense throwaway
+# analysis scripts are read top-to-bottom, and forcing one statement per line
+# makes the numeric work harder to follow.
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501", "E702", "E701"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

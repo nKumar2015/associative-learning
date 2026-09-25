@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +126,7 @@ class Tracker:
                 pass
             self.run = None
 
-    def __enter__(self) -> "Tracker":
+    def __enter__(self) -> Tracker:
         return self
 
     def __exit__(self, *exc) -> None:
@@ -157,7 +157,7 @@ def save_result(name: str, payload: dict, merge: bool = True) -> Path:
 
     record = {
         "name": name,
-        "updated_utc": datetime.now(timezone.utc).isoformat(),
+        "updated_utc": datetime.now(UTC).isoformat(),
         "git_sha": _git_sha(),
         "config": {
             "image_encoder": config.IMAGE_ENCODER,

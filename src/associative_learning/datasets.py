@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import random
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,7 +53,7 @@ def load_mnist(split: str) -> list[Sample]:
             gender=None,
             payload=img["bytes"],
         )
-        for i, (img, lab) in enumerate(zip(images, labels))
+        for i, (img, lab) in enumerate(zip(images, labels, strict=True))
     ]
 
 
@@ -78,7 +77,8 @@ def load_audiomnist() -> list[Sample]:
         )
         cols = table.to_pydict()
         for spk, audio, digit, gender in zip(
-            cols["speaker_id"], cols["audio"], cols["digit"], cols["gender"]
+            cols["speaker_id"], cols["audio"], cols["digit"], cols["gender"],
+            strict=True,
         ):
             samples.append(
                 Sample(
@@ -115,7 +115,6 @@ def choose_test_speakers(
     # if one side is short, backfill from the other
     deficit = n_test - (n_male + n_female)
     if deficit > 0:
-        spare = [s for s in males if s not in males[:n_male]]
         n_male = min(len(males), n_male + deficit)
 
     rng = random.Random(seed)
