@@ -25,6 +25,13 @@ wandb/
 outputs/
 *.log
 
+# Experiment results ARE tracked (results/*.json) — they are the durable record
+# behind comparison tables and must be readable without wandb access.
+# Local wandb run dirs and any large artifacts are not.
+results/*.png
+results/*.csv
+results/wandb/
+
 # Secrets / local config (.env.example is committed as the template)
 .env
 .env.*

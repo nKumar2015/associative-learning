@@ -113,4 +113,17 @@ SPLIT_SEED = int(os.getenv("SPLIT_SEED", "0"))
 IMAGE_BATCH = int(os.getenv("IMAGE_BATCH", "128"))
 AUDIO_BATCH = int(os.getenv("AUDIO_BATCH", "32"))
 
+# --- experiment tracking (optional) ----------------------------------------
+# wandb is opt-in: with no API key, or WANDB_MODE=disabled, tracking no-ops and
+# training proceeds normally. See tracking.py.
+# Entity and project are fixed team-wide so all runs share one dashboard.
+# `group`/`tags`/`name` are per-experiment and passed at launch, not read here.
+WANDB_API_KEY = os.getenv("WANDB_API_KEY") or None
+WANDB_PROJECT = os.getenv("WANDB_PROJECT", "eq_prop")
+WANDB_ENTITY = os.getenv("WANDB_ENTITY", "associative-learning")
+WANDB_MODE = os.getenv("WANDB_MODE", "online")
+
+# --- results ---------------------------------------------------------------
+RESULTS_DIR = Path(os.getenv("RESULTS_DIR", PROJECT_ROOT / "results"))
+
 NUM_DIGITS = 10

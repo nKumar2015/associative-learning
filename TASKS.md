@@ -83,6 +83,55 @@ variance explained.
 
 ---
 
+## F. Infrastructure & conventions
+
+- [x] Embedding pipeline, HF dataset, env template
+- [x] Experiment tracking (see below)
+- [ ] Result comparison script (`results/*.json` → tables/plots)
+
+### Experiment tracking — how we all log to one place
+
+Two mechanisms, deliberately separate:
+
+| | Tool | Purpose | Survives without |
+|---|---|---|---|
+| Live runs | **wandb** | Watch training, compare hyperparameters, sweeps | nothing — opt-in |
+| Final numbers | **`results/*.json`** | The comparison tables in the writeup | account, network, dashboard |
+
+**wandb is optional.** With no `WANDB_API_KEY`, or `WANDB_MODE=disabled`, tracking
+silently no-ops and training runs normally. Never block work on it.
+
+```bash
+# one-time per person (or set WANDB_API_KEY in .env)
+uv run wandb login
+```
+
+`WANDB_ENTITY` and `WANDB_PROJECT` are **fixed team-wide** (`associative-learning` /
+`eq_prop`) so every run lands in one dashboard. Don't change them.
+
+Per-experiment values are passed at launch, not edited into `.env`:
+
+```bash
+uv run train_core.py --group beta-sweep --tag <yourname> --tag core
+```
+
+- `group` = one experiment or sweep (so seeds/runs of a config collapse together)
+- `tags` = your name + workstream, so runs are filterable by person
+
+**Canonical metric names** live in `src/associative_learning/tracking.py` as `METRIC_*`
+constants — use them rather than raw strings. Adding a name is fine; renaming one breaks
+comparability across everyone's runs.
+
+Beyond loss/accuracy, log the EqProp-specific diagnostics that reveal failure *before* the
+loss does: `iters_free`, `iters_nudged`, `diverged_frac`, `energy_free`, `energy_nudged`,
+`grad_signal` (‖s_free − s_nudged‖), `beta`.
+
+**Anything that goes in the writeup must also be written with `save_result()`** — that file
+records the config and git sha alongside the numbers, which is what makes a result
+reproducible after the run is gone.
+
+---
+
 ## Decisions already settled (don't relitigate)
 
 | Decision | Choice | Why |
