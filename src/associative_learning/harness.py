@@ -103,8 +103,11 @@ def _cosine_mean(a: np.ndarray, b: np.ndarray) -> float:
     return float((an * bn).sum(axis=1).mean())
 
 
-def _cache_path(modality: str, degradation: str, impute: str, r: float, n: int) -> Path:
-    return config.DEGRADED_DIR / f"{modality}_{degradation}_{impute}_r{r}_{n}.npz"
+def _cache_path(
+    modality: str, degradation: str, impute: str, r: float, n: int, seed: int,
+) -> Path:
+    # The seed picks both the test subsample and the masks, so it must key the cache.
+    return config.DEGRADED_DIR / f"{modality}_{degradation}_{impute}_r{r}_{n}_s{seed}.npz"
 
 
 def _save_cache(path: Path, embeddings: np.ndarray, keys: np.ndarray) -> None:
@@ -112,10 +115,14 @@ def _save_cache(path: Path, embeddings: np.ndarray, keys: np.ndarray) -> None:
     np.savez_compressed(path, embeddings=embeddings, key=keys)
 
 
-def _load_cache(path: Path) -> np.ndarray | None:
+def _load_cache(path: Path, keys: np.ndarray) -> np.ndarray | None:
+    """Cached embeddings, or None if missing or built for different samples."""
     if not path.exists():
         return None
     data = np.load(path, allow_pickle=False)
+    if not np.array_equal(np.asarray(data["key"]).astype(str), np.asarray(keys).astype(str)):
+        print(f"  [cache] {path.name}: keys differ, re-encoding")
+        return None
     return data["embeddings"]
 
 
@@ -167,11 +174,11 @@ def encode_degraded_images(
     keys: np.ndarray,
     batch_size: int,
 ) -> np.ndarray:
-    cached = _load_cache(cache_path)
+    cached = _load_cache(cache_path, keys)
     if cached is not None:
         print(f"  [cache] {cache_path.name}")
         return cached
-    imgs = [encoders.decode_png_gray(s.payload) for s in samples]
+    imgs =[encoders.decode_png_gray(s.payload) for s in samples]
     indices = [_sample_index(s.key) for s in samples]
     degraded = degrade.degrade_images(imgs, r, fill, seed, indices)
     emb = encoders.encode_image_arrays(
@@ -190,11 +197,11 @@ def encode_degraded_audio(
     keys: np.ndarray,
     batch_size: int,
 ) -> np.ndarray:
-    cached = _load_cache(cache_path)
+    cached = _load_cache(cache_path, keys)
     if cached is not None:
         print(f"  [cache] {cache_path.name}")
         return cached
-    orig = [_sample_index(s.key) for s in samples]
+    orig =[_sample_index(s.key) for s in samples]
     base = degrade.fbank_time_mask_transform(r, fill, seed)
 
     def transform(values, n_samples, indices):
@@ -335,12 +342,12 @@ def run(
             else:
                 img_emb = encode_degraded_images(
                     img_samples, r, _image_fill(impute, mean_img), seed,
-                    _cache_path("image", DEGRADATION["image"], impute, r, len(img_idx)),
+                    _cache_path("image", DEGRADATION["image"], impute, r, len(img_idx), seed),
                     img_keys, img_bs,
                 )
                 aud_emb = encode_degraded_audio(
                     aud_samples, r, _audio_fill(impute, silence, mean_fbank), seed,
-                    _cache_path("audio", DEGRADATION["audio"], impute, r, len(aud_idx)),
+                    _cache_path("audio", DEGRADATION["audio"], impute, r, len(aud_idx), seed),
                     aud_keys, aud_bs,
                 )
             record(r, impute, "img2aud", maps.score_i2a(img_emb, img_y))
