@@ -1,0 +1,274 @@
+"""Fast tests for the EqProp core. No GPU and no network required.
+
+The gradient tests are the important ones: the EqProp constants and sign are
+easy to get wrong (they were, twice, during development), so we pin the local
+estimator against autodiff of the unrolled free-phase loss at a tiny dimension.
+"""
+
+from __future__ import annotations
+
+import equinox as eqx
+import jax
+import jax.numpy as jnp
+import numpy as np
+import optax
+import pytest
+
+from associative_learning import eqprop as ep
+from associative_learning import tracking
+
+# Test at a small dimension (toy D) so a long-unrolled autodiff reference fits
+# in GPU memory and the solve is fast. The estimator's algebra does not depend
+# on 768, so validating here validates the full-size path.
+TD = 8
+TN = 2 * TD
+
+
+def _core(key, td=TD, gain=0.3):
+    """Init a tail-resized SymmetricCore directly (module D/N stay 768)."""
+    w = jax.random.normal(key, (2 * td, 2 * td)) * (gain / jnp.sqrt(2 * td))
+    return ep.SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(2 * td))
+
+
+def _toy_pair(key, td=TD):
+    k1, k2, k3 = jax.random.split(key, 3)
+    base = jax.random.normal(k1, (td,))
+    img = base + 0.1 * jax.random.normal(k2, (td,))
+    aud = base + 0.1 * jax.random.normal(k3, (td,))
+    return img / jnp.linalg.norm(img), aud / jnp.linalg.norm(aud)
+
+
+def _batch(key, n=16, td=TD, noise=0.1):
+    k1, k2, k3 = jax.random.split(key, 3)
+    base = jax.random.normal(k1, (n, td))
+    xi = base + noise * jax.random.normal(k2, (n, td))
+    xa = base + noise * jax.random.normal(k3, (n, td))
+    return (xi / jnp.linalg.norm(xi, axis=1, keepdims=True),
+            xa / jnp.linalg.norm(xa, axis=1, keepdims=True))
+
+
+def _unrolled_free_loss(core, x, y, src_is_img, steps=4000, eta=0.5):
+    s0, clamp, out_mask, tgt = ep.direction(x, y, jnp.asarray(src_is_img))
+    z = s0
+
+    def body(z, _):
+        a = jnp.tanh(z)
+        W = 0.5 * (core.W + core.W.T)
+        z = z + eta * (-z + (1 - a**2) * (W @ a + core.b))
+        return jnp.where(clamp, s0, z), None
+
+    z, _ = jax.lax.scan(body, z, None, length=steps)
+    return 0.5 * jnp.sum((out_mask * (jnp.tanh(z) - tgt)) ** 2)
+
+
+def _pair_grads_manual(core, xi, xa, **kw):
+    gs = jax.vmap(
+        ep.pair_grads, in_axes=(None, 0, 0, None, None, None, None, None, None)
+    )(core, xi, xa, True, kw.get("beta", 0.05), "tanh", 100, 1e-5, 0.5)
+    return jax.tree.map(lambda z: jnp.mean(z, 0), gs)
+
+
+class TestInit:
+    def test_w_is_symmetric(self):
+        c = ep.init_core(jax.random.PRNGKey(0))
+        assert np.allclose(np.asarray(c.W), np.asarray(c.W).T, atol=1e-6)
+
+    def test_init_is_contractive(self):
+        c = ep.init_core(jax.random.PRNGKey(0), gain=0.3)
+        assert ep.spectral_radius(c) < 1.0
+
+    def test_cross_modal_blocks_are_nonzero(self):
+        # Zero cross blocks would make the free phase predict an all-zero
+        # vector for the unclamped modality; the init must not do that.
+        W = np.asarray(ep.init_core(jax.random.PRNGKey(0)).W)
+        assert np.abs(W[: ep.D, ep.D :]).max() > 0
+
+
+class TestRelax:
+    def test_converges_under_cap(self):
+        c = _core(jax.random.PRNGKey(0))
+        x, y = _toy_pair(jax.random.PRNGKey(1))
+        s0, clamp, _, _ = ep.direction(x, y, jnp.asarray(True))
+        r = ep.relax(c, s0, clamp, max_iters=2000, tol=1e-7)
+        assert not bool(r.diverged)
+        assert int(r.iters) < 2000
+        assert np.allclose(np.asarray(r.s[:TD]), np.asarray(x), atol=1e-6)
+
+    def test_iteration_cap_marks_divergence(self):
+        c = _core(jax.random.PRNGKey(0))
+        x, y = _toy_pair(jax.random.PRNGKey(1))
+        s0, clamp, _, _ = ep.direction(x, y, jnp.asarray(True))
+        r = ep.relax(c, s0, clamp, max_iters=1, tol=1e-12)
+        assert bool(r.diverged)
+
+    def test_euler_step_decreases_energy(self):
+        # theta = 0 is the direction of steepest descent, so a small Euler step
+        # cannot increase the energy; at the fixed point it is unchanged.
+        c = _core(jax.random.PRNGKey(0))
+        x, y = _toy_pair(jax.random.PRNGKey(2))
+        s0, clamp, _, _ = ep.direction(x, y, jnp.asarray(True))
+        s0 = jnp.where(clamp, s0, jnp.zeros_like(s0))
+        e0 = c.energy(s0)
+        s1 = ep.euler_step(c, s0, clamp, s0, eta=0.05)
+        assert float(c.energy(s1)) <= float(e0) + 1e-6
+
+
+class TestGradient:
+    @pytest.mark.parametrize("src_is_img", [True, False])
+    def test_symmetric_nudge_matches_autodiff(self, src_is_img):
+        c = _core(jax.random.PRNGKey(3))
+        x, y = _toy_pair(jax.random.PRNGKey(4))
+        beta = 0.05
+        plus = ep.nudged_fixed_point(c, x, y, jnp.asarray(src_is_img), beta)
+        minus = ep.nudged_fixed_point(c, x, y, jnp.asarray(src_is_img), -beta)
+        g = ep._eqprop_grads(plus.s, minus.s, beta, "tanh")
+        ref = jax.grad(_unrolled_free_loss)(
+            c, x, y, src_is_img
+        )
+        cos = float(
+            jnp.sum(g.W * ref.W)
+            / (jnp.linalg.norm(g.W) * jnp.linalg.norm(ref.W) + 1e-12)
+        )
+        assert cos > 0.999
+        rel = float(jnp.linalg.norm(g.W - ref.W)) / float(jnp.linalg.norm(ref.W))
+        assert rel < 0.05
+
+    def test_symmetric_bias_is_second_order(self):
+        # Symmetric nudging cancels the O(beta) error term, leaving O(beta^2);
+        # plain nudging is only O(beta). That gap is the whole point.
+        c = _core(jax.random.PRNGKey(5))
+        x, y = _toy_pair(jax.random.PRNGKey(6))
+        ref = jax.grad(_unrolled_free_loss)(c, x, y, True)
+
+        def err(g):
+            return float(jnp.linalg.norm(g.W - ref.W)) / float(jnp.linalg.norm(ref.W))
+
+        sym, plain = {}, {}
+        for beta in (0.2, 0.1, 0.05):
+            plus = ep.nudged_fixed_point(c, x, y, jnp.asarray(True), beta)
+            minus = ep.nudged_fixed_point(c, x, y, jnp.asarray(True), -beta)
+            sym[beta] = err(ep._eqprop_grads(plus.s, minus.s, beta, "tanh"))
+            s0, clamp, _, _ = ep.direction(x, y, jnp.asarray(True))
+            free = ep.relax(c, s0, clamp, max_iters=4000, tol=1e-12)
+            plain[beta] = err(ep._plain_grads(free.s, plus.s, beta, "tanh"))
+
+        # Halving beta shrinks the symmetric error ~4x, the plain error ~2x.
+        assert sym[0.1] / sym[0.05] > 2.5
+        assert plain[0.2] / plain[0.1] < 3.0
+        assert sym[0.05] < plain[0.05]
+
+    def test_batch_estimator_matches_autodiff_mean(self):
+        # The batch backward is the mean of pair_grads; check that mean against
+        # autodiff of the batch-summed unrolled free loss.
+        c = _core(jax.random.PRNGKey(7))
+        xi, xa = _batch(jax.random.PRNGKey(8), n=6)
+        g = _pair_grads_manual(c, xi, xa, beta=0.1)
+        ref = jax.grad(
+            lambda core: jnp.mean(
+                jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xi, xa, True
+                )
+                + jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xa, xi, False
+                )
+            )
+        )(c)
+        cos = float(
+            jnp.sum(g.W * ref.W)
+            / (jnp.linalg.norm(g.W) * jnp.linalg.norm(ref.W) + 1e-12)
+        )
+        assert cos > 0.999
+
+
+class TestTrainStep:
+    def test_pair_grads_descent_decreases_loss(self):
+        c = _core(jax.random.PRNGKey(9))
+        xi, xa = _batch(jax.random.PRNGKey(10), n=16)
+        opt = optax.adam(1e-3)
+        state = opt.init(c)
+
+        def batch_loss(core):
+            return jnp.mean(
+                jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xi, xa, True
+                )
+                + jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xa, xi, False
+                )
+            )
+
+        first = float(batch_loss(c))
+        for _ in range(40):
+            g = _pair_grads_manual(c, xi, xa)
+            updates, state = opt.update(g, state, c)
+            c = eqx.apply_updates(c, updates).synced()
+        last = float(batch_loss(c))
+        assert last < first
+        assert ep.spectral_radius(c) < 2.0  # within the eta stability bound
+
+    def test_full_size_train_step_runs_and_symmetry_holds(self):
+        # Exercises make_train_step (module D), jit+vmap+custom_vjp end to end.
+        core = ep.init_core(jax.random.PRNGKey(0))
+        xi, xa = _batch(jax.random.PRNGKey(1), n=4, td=ep.D)
+        opt = optax.adam(3e-4)
+        train_step, _ = ep.make_train_step(opt, algo="eqprop", beta=0.1)
+        state = opt.init(core)
+        losses = []
+        for _ in range(5):
+            core, state, loss, info = train_step(core, state, xi, xa)
+            losses.append(float(loss))
+        assert all(np.isfinite(losses)) and losses[-1] < losses[0]
+        assert np.allclose(np.asarray(core.W), np.asarray(core.W).T, atol=1e-6)
+        assert np.all(np.isfinite(np.asarray(info.energy_free)))
+
+    def test_bptt_fallback_runs(self):
+        core = ep.init_core(jax.random.PRNGKey(0))
+        xi, xa = _batch(jax.random.PRNGKey(1), n=4, td=ep.D)
+        opt = optax.adam(3e-4)
+        train_step, _ = ep.make_train_step(opt, algo="bptt", bptt_steps=20)
+        state = opt.init(core)
+        core, state, loss, _ = train_step(core, state, xi, xa)
+        assert np.isfinite(float(loss))
+
+
+class TestDiagnostics:
+    def test_diagnostics_keys_are_canonical(self):
+        c = _core(jax.random.PRNGKey(11))
+        xi, xa = _batch(jax.random.PRNGKey(12), n=4)
+        m = ep.diagnostics(c, xi, xa, beta=0.1)
+        assert set(m) == {
+            tracking.METRIC_ITERS_FREE,
+            tracking.METRIC_ITERS_NUDGED,
+            tracking.METRIC_DIVERGED,
+            tracking.METRIC_ENERGY_FREE,
+            tracking.METRIC_ENERGY_NUDGED,
+            tracking.METRIC_GRAD_SIGNAL,
+            tracking.METRIC_BETA,
+        }
+        assert np.isfinite(list(m.values())).all()
+
+
+class TestRetrieval:
+    def test_perfect_predictions_score_one(self):
+        rng = np.random.default_rng(0)
+        g = rng.normal(size=(100, 16))
+        labels = np.tile(np.arange(10), 10)
+        assert ep.retrieval_accuracy(g, g, labels, labels) == 1.0
+
+    def test_chance_level_is_about_one_in_ten(self):
+        rng = np.random.default_rng(0)
+        pred = rng.normal(size=(2000, 16))
+        gallery = rng.normal(size=(2000, 16))
+        labels = np.tile(np.arange(10), 200)
+        acc = ep.retrieval_accuracy(pred, gallery, labels, labels)
+        assert 0.05 < acc < 0.15
+
+
+class TestPredict:
+    def test_predict_returns_target_block_shape(self):
+        c = _core(jax.random.PRNGKey(0))
+        xi, xa = _batch(jax.random.PRNGKey(1), n=5)
+        p_img2aud = ep.predict(c, xi, src_is_img=True)
+        p_aud2img = ep.predict(c, xa, src_is_img=False)
+        assert p_img2aud.shape == (5, TD)
+        assert p_aud2img.shape == (5, TD)

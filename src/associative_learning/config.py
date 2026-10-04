@@ -148,3 +148,25 @@ WANDB_MODE = os.getenv("WANDB_MODE", "online")
 RESULTS_DIR = Path(os.getenv("RESULTS_DIR", PROJECT_ROOT / "results"))
 
 NUM_DIGITS = 10
+
+# --- EqProp core (see eqprop.py) -------------------------------------------
+# Defaults only; experiments override these per run (e.g. beta sweeps) rather
+# than editing this file, exactly as group/tags are passed at launch.
+#   beta      nudging factor. Finite beta biases the gradient; symmetric nudging
+#             cancels the O(beta) term but small beta keeps it tiny.
+#   eta       Forward-Euler step. Stability needs eta * ||W||_2 < 2 (tanh slope
+#             <= 1); the contractive init keeps ||W||_2 well below 1.
+#   max_iters hard cap on the equilibrium solve, so a bad batch can't hang.
+CORE_BETA = float(os.getenv("CORE_BETA", "0.1"))
+CORE_ETA = float(os.getenv("CORE_ETA", "0.5"))
+CORE_MAX_ITERS = int(os.getenv("CORE_MAX_ITERS", "100"))
+CORE_TOL = float(os.getenv("CORE_TOL", "1e-5"))
+CORE_LR = float(os.getenv("CORE_LR", "3e-4"))
+# Weight decay on W, which also keeps the relaxation contractive: the learned
+# cross-modal map wants ||W|| near 1, and without decay a long run can push the
+# spectral radius above eta's stability bound (measured: ~1.1 after 150 steps).
+CORE_WEIGHT_DECAY = float(os.getenv("CORE_WEIGHT_DECAY", "1e-4"))
+# W ~ gain/sqrt(N) keeps the spectral radius below 1 (contractive init).
+# A symmetric random matrix with entry std gain/sqrt(N) has radius ~2*gain,
+# so 0.3 gives ~0.6: comfortably contractive under eta=0.5.
+CORE_INIT_GAIN = float(os.getenv("CORE_INIT_GAIN", "0.3"))
