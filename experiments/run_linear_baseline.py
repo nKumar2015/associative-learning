@@ -1,0 +1,109 @@
+"""Linear map + imputation baseline: accuracy vs retained fraction.
+
+Fits a ridge map on clean train embeddings, degrades held-out test inputs in
+pixel / fbank space, re-encodes them, and scores nearest-centroid retrieval
+in the other modality. Default is a 1,000-per-modality subsample (CPU-friendly);
+pass `--full` for the complete test sets.
+
+    uv run experiments/run_linear_baseline.py
+    uv run experiments/run_linear_baseline.py --full
+    uv run experiments/run_linear_baseline.py --n 200 --retain 1.0 0.5
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from associative_learning import config, harness
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--full", action="store_true",
+                   help="use the complete image (10k) and audio (6k) test sets")
+    p.add_argument("--n", type=int, default=harness.DEFAULT_N,
+                   help="label-stratified test subsample size per modality")
+    p.add_argument("--retain", type=float, nargs="+", default=list(harness.DEFAULT_RETAIN),
+                   help="retained fractions to sweep, e.g. 1.0 0.5 0.1")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--skip-sanity", action="store_true",
+                   help="skip the clean re-encode cosine check (faster reruns)")
+    return p.parse_args(argv)
+
+
+def _write_csv(path: Path, curves: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["r", "impute", "direction", "acc"])
+        w.writeheader()
+        w.writerows(curves)
+
+
+def _plot(path: Path, curves: list[dict], floor: float) -> None:
+    import matplotlib.pyplot as plt
+
+    styles = {
+        ("img2aud", "none"): ("o-", "C0", "img->aud, zero/silence fill"),
+        ("img2aud", "mean"): ("s--", "C0", "img->aud, mean fill"),
+        ("aud2img", "none"): ("o-", "C1", "aud->img, zero/silence fill"),
+        ("aud2img", "mean"): ("s--", "C1", "aud->img, mean fill"),
+    }
+    fig, ax = plt.subplots(figsize=(7.5, 4.5))
+    for (direction, impute), (fmt, color, label) in styles.items():
+        rows = sorted(
+            (c for c in curves if c["direction"] == direction and c["impute"] == impute),
+            key=lambda c: c["r"],
+        )
+        if not rows:
+            continue
+        ax.plot([c["r"] for c in rows], [c["acc"] for c in rows], fmt, color=color, label=label)
+    ax.axhline(floor, color="0.5", ls=":", lw=1, label=f"chance ({floor:.2f})")
+    ax.set_xlabel("retained fraction")
+    ax.set_ylabel("nearest-centroid accuracy")
+    ax.set_title("Linear map + imputation — degraded-cue retrieval")
+    ax.set_ylim(0.0, 1.0)
+    ax.set_xlim(0.0, 1.02)
+    ax.legend(frameon=False, fontsize=8)
+    ax.grid(True, alpha=0.3)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=140)
+    plt.close(fig)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    print("=" * 62)
+    print("Linear map + imputation baseline")
+    print("=" * 62)
+    result = harness.run(
+        n=args.n,
+        retain=tuple(args.retain),
+        seed=args.seed,
+        full=args.full,
+        skip_sanity=args.skip_sanity,
+    )
+
+    out = config.RESULTS_DIR
+    out.mkdir(parents=True, exist_ok=True)
+    json_path = out / "linear_baseline.json"
+    csv_path = out / "linear_baseline.csv"
+    png_path = out / "linear_baseline.png"
+    json_path.write_text(json.dumps(result, indent=2))
+    _write_csv(csv_path, result["curves"])
+    _plot(png_path, result["curves"], result["floor"]["chance"])
+    print(f"  [write] {json_path}")
+    print(f"  [write] {csv_path}")
+    print(f"  [write] {png_path}")
+    print("Done.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -94,6 +94,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # --- paths -----------------------------------------------------------------
 DATA_DIR = Path(os.getenv("DATA_DIR", PROJECT_ROOT / "data"))
 EMBEDDINGS_DIR = Path(os.getenv("EMBEDDINGS_DIR", DATA_DIR / "embeddings"))
+DEGRADED_DIR = Path(os.getenv("DEGRADED_DIR", DATA_DIR / "degraded"))
 MANIFEST_PATH = EMBEDDINGS_DIR / "MANIFEST.json"
 RAW_IMAGES_DIR = DATA_DIR / "images"
 RAW_AUDIO_DIR = DATA_DIR / "audio"
