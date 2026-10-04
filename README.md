@@ -55,7 +55,7 @@ dataset repo (`HF_DATASET_REPO`) and are fetched on demand:
 
 ```bash
 # Download embeddings (uses the shared HF dataset repo)
-uv run generate_embeddings.py
+uv run generate_embeddings.py --download
 
 # Force a full regeneration from raw data (maintainer only)
 uv run generate_embeddings.py --force
