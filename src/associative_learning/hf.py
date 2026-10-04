@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import config
+
+# `snapshot_download`'s initial metadata call (`repo_info`) has no built-in
+# retry, so a single transient connection reset (e.g. `[WinError 10054]` from
+# a flaky VPN/antivirus HTTPS inspection or IPv6 path) kills the whole
+# download immediately even though the file-transfer step itself retries.
+# Retry the whole call ourselves with exponential backoff.
+_DOWNLOAD_RETRIES = 5
+_DOWNLOAD_BACKOFF_S = 2.0
+
+# When the Hub is unreachable, `snapshot_download` silently returns whatever is
+# already in `local_dir`, even if that is empty or partial. Check for these.
+_EXPECTED_FILES = (
+    "MANIFEST.json",
+    "image_train.npz",
+    "image_test.npz",
+    "audio_train.npz",
+    "audio_test.npz",
+)
 
 DATASET_CARD = """---
 license: mit
@@ -93,8 +113,43 @@ def download(dest: Path | None = None) -> Path:
         raise ValueError("HF_DATASET_REPO is not set in .env")
     dest = dest or config.EMBEDDINGS_DIR
     print(f"  [download] {config.HF_DATASET_REPO} -> {dest}")
-    snapshot_download(
-        repo_id=config.HF_DATASET_REPO, repo_type="dataset", local_dir=str(dest),
-        token=config.HF_TOKEN, revision=config.HF_DATASET_REVISION,
-    )
+
+    def fetch() -> None:
+        snapshot_download(
+            repo_id=config.HF_DATASET_REPO, repo_type="dataset",
+            local_dir=str(dest), token=config.HF_TOKEN,
+            revision=config.HF_DATASET_REVISION,
+        )
+        missing = [f for f in _EXPECTED_FILES if not (Path(dest) / f).is_file()]
+        if missing:
+            raise FileNotFoundError(
+                f"snapshot incomplete, missing: {', '.join(missing)}"
+            )
+
+    with_retries(fetch, config.HF_DATASET_REPO)
     return dest
+
+
+def with_retries[T](fn: Callable[[], T], what: str) -> T:
+    """Call `fn` with exponential backoff on any error; `what` names it in logs."""
+    last_err: Exception | None = None
+    for attempt in range(1, _DOWNLOAD_RETRIES + 1):
+        try:
+            return fn()
+        except Exception as err:  # noqa: BLE001 - retry on any transient network error
+            last_err = err
+            if attempt == _DOWNLOAD_RETRIES:
+                break
+            wait = _DOWNLOAD_BACKOFF_S * (2 ** (attempt - 1))
+            print(
+                f"  [download] attempt {attempt}/{_DOWNLOAD_RETRIES} failed "
+                f"({err.__class__.__name__}: {err}); retrying in {wait:.0f}s..."
+            )
+            time.sleep(wait)
+
+    raise RuntimeError(
+        f"[download] gave up after {_DOWNLOAD_RETRIES} attempts against "
+        f"{what!r}. This usually means a VPN, antivirus "
+        "HTTPS-inspection, or a flaky network path is resetting connections "
+        "to huggingface.co. Try disabling VPN/AV temporarily, or rerun later."
+    ) from last_err

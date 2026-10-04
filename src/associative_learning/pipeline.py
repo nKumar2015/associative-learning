@@ -55,6 +55,8 @@ def _flatten_parquet(dest: Path) -> list[Path]:
 def download_raw(force: bool = False) -> None:
     from huggingface_hub import list_repo_files, snapshot_download
 
+    from .hf import with_retries
+
     targets = [
         (config.IMAGES_REPO, config.RAW_IMAGES_DIR / "mnist"),
         (config.AUDIO_REPO, config.RAW_AUDIO_DIR / "audiomnist"),
@@ -69,15 +71,26 @@ def download_raw(force: bool = False) -> None:
         print(f"  [download] {repo} -> {dest}")
         dest.mkdir(parents=True, exist_ok=True)
         files = [
-            f for f in list_repo_files(repo, repo_type="dataset", token=config.HF_TOKEN)
+            f for f in with_retries(
+                lambda repo=repo: list_repo_files(
+                    repo, repo_type="dataset", token=config.HF_TOKEN
+                ),
+                repo,
+            )
             if f.endswith(".parquet")
         ]
         for f in tqdm(files, desc=f"  {repo.split('/')[-1]}", unit="file",
                       dynamic_ncols=True):
-            snapshot_download(
-                repo, repo_type="dataset", allow_patterns=[f], local_dir=dest,
-                token=config.HF_TOKEN,
-            )
+            def fetch(f: str = f, repo: str = repo, dest: Path = dest) -> None:
+                snapshot_download(
+                    repo, repo_type="dataset", allow_patterns=[f], local_dir=dest,
+                    token=config.HF_TOKEN,
+                )
+                # Unreachable Hub makes snapshot_download return without the file.
+                if not (dest / f).is_file() and not (dest / Path(f).name).is_file():
+                    raise FileNotFoundError(f"{repo}/{f} not downloaded")
+
+            with_retries(fetch, f"{repo}/{f}")
         flat = _flatten_parquet(dest)
         print(f"  [download] {repo}: {len(flat)} parquet flattened")
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import wave
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import torch
@@ -19,16 +20,22 @@ from PIL import Image
 
 from . import config
 
+FbankTransform = Callable[[torch.Tensor, list[int], Sequence[int]], torch.Tensor]
+
 
 def resolve_device() -> torch.device:
     return torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-def _as_rgb_array(png_bytes: bytes) -> np.ndarray:
-    """MNIST ships 28x28 grayscale; replicate to 3-channel RGB for ViT."""
+def decode_png_gray(png_bytes: bytes) -> np.ndarray:
+    """Decode an MNIST PNG to a (28, 28) uint8 grayscale array."""
     img = Image.open(io.BytesIO(png_bytes)).convert("L")
-    arr = np.asarray(img, dtype=np.uint8)
-    return np.stack([arr] * 3, axis=-1)
+    return np.asarray(img, dtype=np.uint8)
+
+
+def _as_rgb_array(gray: np.ndarray) -> np.ndarray:
+    """MNIST ships 28x28 grayscale; replicate to 3-channel RGB for ViT."""
+    return np.stack([gray] * 3, axis=-1)
 
 
 def _decode_wav(wav_bytes: bytes) -> tuple[np.ndarray, int]:
@@ -38,6 +45,38 @@ def _decode_wav(wav_bytes: bytes) -> tuple[np.ndarray, int]:
         frames = w.readframes(w.getnframes())
     pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
     return pcm, sr
+
+
+def load_wav_16k(wav_bytes: bytes) -> np.ndarray:
+    """Decode WAV bytes and resample to the AST rate."""
+    import soxr
+
+    pcm, sr = _decode_wav(wav_bytes)
+    if sr != config.AUDIO_TARGET_SR:
+        pcm = soxr.resample(pcm, sr, config.AUDIO_TARGET_SR).astype(np.float32)
+    return pcm
+
+
+def n_fbank_frames(n_samples: int) -> int:
+    """Real (unpadded) Kaldi fbank frames for a 16 kHz clip: 25 ms window, 10 ms hop."""
+    return int(min(1024, max(1, 1 + (n_samples - 400) // 160)))
+
+
+def _ast_feature_extractor():
+    from transformers import ASTFeatureExtractor
+
+    return ASTFeatureExtractor.from_pretrained(config.AUDIO_ENCODER, token=config.HF_TOKEN)
+
+
+def audio_fbanks(wavs: list[np.ndarray]) -> np.ndarray:
+    """Normalised AST input fbanks (N, 1024, 128) for 16 kHz waveforms, no model run."""
+    fe = _ast_feature_extractor()
+    return fe(wavs, sampling_rate=config.AUDIO_TARGET_SR, return_tensors="np")["input_values"]
+
+
+def silence_fbank() -> np.ndarray:
+    """Per-mel-bin normalised fbank value of digital silence, shape (128,)."""
+    return audio_fbanks([np.zeros(config.AUDIO_TARGET_SR, dtype=np.float32)])[0, 0]
 
 
 def _pool(hidden: torch.Tensor, mode: str = "mean") -> torch.Tensor:
@@ -95,6 +134,17 @@ def encode_images(
     desc: str = "images (ViT)",
 ) -> np.ndarray:
     """Encode PNG bytes with frozen ViT. Returns (N, 768)."""
+    return encode_image_arrays(
+        [decode_png_gray(b) for b in png_bytes_list], batch_size=batch_size, desc=desc
+    )
+
+
+def encode_image_arrays(
+    arrs: list[np.ndarray],
+    batch_size: int | None = None,
+    desc: str = "images (ViT)",
+) -> np.ndarray:
+    """Encode (28, 28) uint8 grayscale arrays with frozen ViT. Returns (N, 768)."""
     from tqdm.auto import tqdm
     from transformers import ViTImageProcessor, ViTModel
 
@@ -106,13 +156,12 @@ def encode_images(
     model = model.eval().to(device)
 
     out: list[np.ndarray] = []
-    starts = range(0, len(png_bytes_list), batch_size)
+    starts = range(0, len(arrs), batch_size)
     with torch.no_grad():
         for i in tqdm(
             starts, total=len(starts), desc=desc, unit="batch", dynamic_ncols=True
         ):
-            chunk = png_bytes_list[i : i + batch_size]
-            arrays = [_as_rgb_array(b) for b in chunk]
+            arrays = [_as_rgb_array(a) for a in arrs[i : i + batch_size]]
             inputs = proc(images=arrays, return_tensors="pt").to(device)
             with torch.autocast("cuda", dtype=torch.float16, enabled=device.type == "cuda"):
                 hidden = model(**inputs).last_hidden_state
@@ -129,19 +178,22 @@ def encode_audio(
     wav_bytes_list: list[bytes],
     batch_size: int | None = None,
     desc: str = "audio (AST)",
+    fbank_transform: FbankTransform | None = None,
 ) -> np.ndarray:
     """Encode WAV bytes with frozen AST. Returns (N, 768).
 
     Resamples to 16 kHz; ASTFeatureExtractor performs the log-Mel itself.
+    `fbank_transform(input_values, n_samples, indices)` may rewrite the
+    normalised (B, 1024, 128) fbank before AST sees it; `indices` are the
+    batch's positions in `wav_bytes_list`, so per-sample seeding is stable.
     """
-    import soxr
     from tqdm.auto import tqdm
-    from transformers import ASTFeatureExtractor, ASTModel
+    from transformers import ASTModel
 
     device = resolve_device()
     batch_size = batch_size or config.AUDIO_BATCH
 
-    fe = ASTFeatureExtractor.from_pretrained(config.AUDIO_ENCODER, token=config.HF_TOKEN)
+    fe = _ast_feature_extractor()
     model = ASTModel.from_pretrained(config.AUDIO_ENCODER, token=config.HF_TOKEN)
     model = model.eval().to(device)
 
@@ -152,15 +204,15 @@ def encode_audio(
             starts, total=len(starts), desc=desc, unit="batch", dynamic_ncols=True
         ):
             chunk = wav_bytes_list[i : i + batch_size]
-            wavs = []
-            for b in chunk:
-                pcm, sr = _decode_wav(b)
-                if sr != config.AUDIO_TARGET_SR:
-                    pcm = soxr.resample(pcm, sr, config.AUDIO_TARGET_SR).astype(np.float32)
-                wavs.append(pcm)
+            wavs = [load_wav_16k(b) for b in chunk]
             inputs = fe(
                 wavs, sampling_rate=config.AUDIO_TARGET_SR, return_tensors="pt"
             ).to(device)
+            if fbank_transform is not None:
+                inputs["input_values"] = fbank_transform(
+                    inputs["input_values"], [len(w) for w in wavs],
+                    range(i, i + len(chunk)),
+                )
             if config.AUDIO_MASK_PADDING:
                 # Restrict attention+pooling to real audio; see _ast_token_mask.
                 mask = _ast_token_mask([len(w) for w in wavs]).to(device).long()
