@@ -1,20 +1,49 @@
-"""Degraded-cue evaluation: subsample, leakage checks, re-encode, score.
+"""Degraded-cue evaluation: one protocol that scores any method identically.
 
 The cached `.npz` embeddings cannot express a masked input, so test cues are
 degraded in input space and pushed through the frozen encoder. Degraded
 embeddings are written to `data/degraded/` and reused on later runs.
+
+Two steps, so every method sees the same cues and the same scoring:
+
+    cues = harness.build_test_cues(n=1000, retain=(1.0, 0.5), seed=0)
+    rows = harness.score(cues, method)
+
+`build_test_cues` does the leakage checks, the label-stratified subsample, the
+clean re-encode sanity check and the degraded re-encodes. It fits no model.
+
+Method interface
+----------------
+A method is any object with
+
+    predict_i2a(raw_image_emb: (n, D)) -> (n, D) prepared audio-space vectors
+    predict_a2i(raw_audio_emb: (n, D)) -> (n, D) prepared image-space vectors
+
+Inputs are RAW encoder embeddings (clean or degraded); each method applies its
+own input prep. Outputs must live in the target modality's prepared space,
+i.e. `prep.apply_prep(x, train_mean)` coordinates (they need not be unit-norm).
+
+`score` computes both metrics in harness code, against targets prepped with
+`prep.fit_prep` / `prep.apply_prep` on TRAIN means:
+
+* `centroid`: nearest train-class centroid of the target modality.
+* `nn`: 1-nearest-neighbour against the clean test-subsample gallery of the
+  target modality (`eqprop.retrieval_accuracy`).
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 
-from . import config, datasets, degrade, encoders, pipeline
-from .baselines.linear import fit_maps, trivial_floor
+from . import config, datasets, degrade, encoders, pipeline, prep
+from .baselines.linear import centroids, fit_maps, nearest_centroid_acc, trivial_floor
 from .datasets import Sample
+from .eqprop import retrieval_accuracy
 
 DEFAULT_N = 1000
 DEFAULT_RETAIN = (1.0, 0.75, 0.5, 0.25, 0.1)
@@ -247,14 +276,69 @@ def _sanity_audio(
     return cos
 
 
-def run(
+class Method(Protocol):
+    def predict_i2a(self, raw_image_emb: np.ndarray) -> np.ndarray: ...
+
+    def predict_a2i(self, raw_audio_emb: np.ndarray) -> np.ndarray: ...
+
+
+DIRECTIONS = ("img2aud", "aud2img")
+METRICS = ("centroid", "nn")
+
+
+@dataclass
+class TestCues:
+    """Everything a method is scored on. Cue embeddings are RAW encoder outputs."""
+
+    __test__ = False  # not a pytest class
+
+    image_y: np.ndarray
+    audio_y: np.ndarray
+    image_clean: np.ndarray
+    audio_clean: np.ndarray
+    # (r, impute) -> (raw image cues, raw audio cues); r >= 1 is the clean set.
+    degraded: dict[tuple[float, str], tuple[np.ndarray, np.ndarray]]
+    # Scoring targets, in prepped (train-mean centred, L2) space.
+    image_centroids: np.ndarray
+    audio_centroids: np.ndarray
+    image_gallery: np.ndarray
+    audio_gallery: np.ndarray
+    seed: int = 0
+    full: bool = False
+    retain: tuple[float, ...] = ()
+    sanity: dict[str, float] = field(default_factory=dict)
+
+
+def make_targets(
+    image_train: np.ndarray,
+    image_train_y: np.ndarray,
+    audio_train: np.ndarray,
+    audio_train_y: np.ndarray,
+    image_clean: np.ndarray,
+    audio_clean: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """Train-class centroids and clean test galleries, prepped with train means."""
+    p = prep.fit_prep(image_train.astype(np.float64), audio_train.astype(np.float64))
+
+    def prepped(x: np.ndarray, mean: np.ndarray) -> np.ndarray:
+        return prep.apply_prep(x.astype(np.float64), mean)
+
+    return {
+        "image_centroids": centroids(prepped(image_train, p.image_mean), image_train_y),
+        "audio_centroids": centroids(prepped(audio_train, p.audio_mean), audio_train_y),
+        "image_gallery": prepped(image_clean, p.image_mean),
+        "audio_gallery": prepped(audio_clean, p.audio_mean),
+    }
+
+
+def build_test_cues(
     n: int = DEFAULT_N,
     retain: tuple[float, ...] = DEFAULT_RETAIN,
     seed: int = 0,
     full: bool = False,
     skip_sanity: bool = False,
-) -> dict:
-    """Fit the linear map on clean train embeddings and score a degraded test set."""
+) -> TestCues:
+    """Subsample, check, and (re-)encode the degraded test cues. No model fitting."""
     pipeline.download_raw(force=False)
 
     image_train = _load_npz("image_train")
@@ -270,13 +354,6 @@ def run(
         np.asarray(audio_test["speaker_id"]).astype(str),
     )
     print("  [leakage] train/test keys and speakers are disjoint")
-
-    print("  [fit] ridge maps on clean train embeddings")
-    maps = fit_maps(
-        image_train["embeddings"], image_train["label"],
-        audio_train["embeddings"], audio_train["label"],
-        seed=seed,
-    )
 
     n_img = len(img_te_keys) if full else n
     n_aud = len(aud_te_keys) if full else n
@@ -307,14 +384,110 @@ def run(
     silence = encoders.silence_fbank()
     mean_fbank = train_audio_fbank_mean(seed=seed)
 
-    floor = {k: float(v) for k, v in trivial_floor(img_y).items()}
-    full_cue = {
-        "img2aud": float(maps.score_i2a(img_cached, img_y)),
-        "aud2img": float(maps.score_a2i(aud_cached, aud_y)),
+    # r=1.0 uses the clean cached embeddings (sanity already checked the encode path).
+    retain_levels = tuple(sorted(retain, reverse=True))
+    degraded: dict[tuple[float, str], tuple[np.ndarray, np.ndarray]] = {}
+    for r in retain_levels:
+        for impute in degrade.IMPUTATIONS:
+            if r >= 1.0:
+                degraded[(float(r), impute)] = (img_cached, aud_cached)
+                continue
+            img_emb = encode_degraded_images(
+                img_samples, r, _image_fill(impute, mean_img), seed,
+                _cache_path("image", DEGRADATION["image"], impute, r, len(img_idx), seed),
+                img_keys, img_bs,
+            )
+            aud_emb = encode_degraded_audio(
+                aud_samples, r, _audio_fill(impute, silence, mean_fbank), seed,
+                _cache_path("audio", DEGRADATION["audio"], impute, r, len(aud_idx), seed),
+                aud_keys, aud_bs,
+            )
+            degraded[(float(r), impute)] = (img_emb, aud_emb)
+
+    targets = make_targets(
+        image_train["embeddings"], image_train["label"],
+        audio_train["embeddings"], audio_train["label"],
+        img_cached, aud_cached,
+    )
+    return TestCues(
+        image_y=img_y,
+        audio_y=aud_y,
+        image_clean=img_cached,
+        audio_clean=aud_cached,
+        degraded=degraded,
+        seed=seed,
+        full=full,
+        retain=tuple(float(r) for r in retain_levels),
+        sanity={k: float(v) for k, v in sanity.items()},
+        **targets,
+    )
+
+
+def score_cues(
+    cues: TestCues, method: Method, image_emb: np.ndarray, audio_emb: np.ndarray,
+) -> dict[tuple[str, str], float]:
+    """Accuracy per (direction, metric) for one pair of raw image / audio cue sets."""
+    pred_a = np.asarray(method.predict_i2a(image_emb))
+    pred_i = np.asarray(method.predict_a2i(audio_emb))
+    for name, pred, cue in (("predict_i2a", pred_a, image_emb), ("predict_a2i", pred_i, audio_emb)):
+        if pred.shape != (len(cue), config.EMBEDDING_DIM):
+            raise ValueError(
+                f"{name} returned shape {pred.shape}, "
+                f"expected {(len(cue), config.EMBEDDING_DIM)}"
+            )
+    return {
+        ("img2aud", "centroid"): nearest_centroid_acc(pred_a, cues.audio_centroids, cues.image_y),
+        ("img2aud", "nn"): retrieval_accuracy(
+            pred_a, cues.audio_gallery, cues.audio_y, cues.image_y,
+        ),
+        ("aud2img", "centroid"): nearest_centroid_acc(pred_i, cues.image_centroids, cues.audio_y),
+        ("aud2img", "nn"): retrieval_accuracy(
+            pred_i, cues.image_gallery, cues.image_y, cues.audio_y,
+        ),
     }
+
+
+def score(cues: TestCues, method: Method) -> list[dict]:
+    """Score `method` on every (r, impute) cue set, both directions, both metrics."""
+    curves: list[dict] = []
+    for (r, impute), (img_emb, aud_emb) in cues.degraded.items():
+        accs = score_cues(cues, method, img_emb, aud_emb)
+        for direction in DIRECTIONS:
+            for metric in METRICS:
+                acc = float(accs[(direction, metric)])
+                curves.append({
+                    "r": float(r), "impute": impute, "direction": direction,
+                    "metric": metric, "acc": acc,
+                })
+                print(f"  [{direction} {impute} r={r} {metric}] acc={acc:.3f}")
+    return curves
+
+
+def run(
+    n: int = DEFAULT_N,
+    retain: tuple[float, ...] = DEFAULT_RETAIN,
+    seed: int = 0,
+    full: bool = False,
+    skip_sanity: bool = False,
+) -> dict:
+    """Linear-map baseline: build the cues, fit ridge maps on clean train, score."""
+    cues = build_test_cues(n, retain, seed, full, skip_sanity)
+
+    print("  [fit] ridge maps on clean train embeddings")
+    image_train = _load_npz("image_train")
+    audio_train = _load_npz("audio_train")
+    maps = fit_maps(
+        image_train["embeddings"], image_train["label"],
+        audio_train["embeddings"], audio_train["label"],
+        seed=seed,
+    )
+
+    clean = score_cues(cues, maps, cues.image_clean, cues.audio_clean)
+    full_cue = {d: float(clean[(d, "centroid")]) for d in DIRECTIONS}
+    full_cue_nn = {d: float(clean[(d, "nn")]) for d in DIRECTIONS}
     print(
         f"  [full-cue] img->aud={full_cue['img2aud']:.3f}  "
-        f"aud->img={full_cue['aud2img']:.3f}"
+        f"aud->img={full_cue['aud2img']:.3f}  (centroid)"
     )
     if full_cue["img2aud"] < 0.85 or full_cue["aud2img"] < 0.85:
         print(
@@ -322,45 +495,15 @@ def run(
             "numbers; the map or subsample may be wrong"
         )
 
-    curves: list[dict] = []
-
-    def record(r: float, impute: str, direction: str, acc: float) -> None:
-        row = {
-            "r": float(r), "impute": impute, "direction": direction,
-            "acc": float(acc),
-        }
-        curves.append(row)
-        print(f"  [{direction} {impute} r={r}] acc={acc:.3f}")
-
-    # r=1.0 uses the clean cached embeddings (sanity already checked the encode path).
-    retain_levels = tuple(sorted(retain, reverse=True))
-    for r in retain_levels:
-        for impute in degrade.IMPUTATIONS:
-            if r >= 1.0:
-                img_emb = img_cached
-                aud_emb = aud_cached
-            else:
-                img_emb = encode_degraded_images(
-                    img_samples, r, _image_fill(impute, mean_img), seed,
-                    _cache_path("image", DEGRADATION["image"], impute, r, len(img_idx), seed),
-                    img_keys, img_bs,
-                )
-                aud_emb = encode_degraded_audio(
-                    aud_samples, r, _audio_fill(impute, silence, mean_fbank), seed,
-                    _cache_path("audio", DEGRADATION["audio"], impute, r, len(aud_idx), seed),
-                    aud_keys, aud_bs,
-                )
-            record(r, impute, "img2aud", maps.score_i2a(img_emb, img_y))
-            record(r, impute, "aud2img", maps.score_a2i(aud_emb, aud_y))
-
     return {
-        "n_image": int(len(img_idx)),
-        "n_audio": int(len(aud_idx)),
+        "n_image": int(len(cues.image_y)),
+        "n_audio": int(len(cues.audio_y)),
         "seed": seed,
         "full": full,
-        "retain": [float(r) for r in retain_levels],
-        "floor": floor,
+        "retain": list(cues.retain),
+        "floor": {k: float(v) for k, v in trivial_floor(cues.image_y).items()},
         "full_cue": full_cue,
-        "sanity": {k: float(v) for k, v in sanity.items()},
-        "curves": curves,
+        "full_cue_nn": full_cue_nn,
+        "sanity": cues.sanity,
+        "curves": score(cues, maps),
     }

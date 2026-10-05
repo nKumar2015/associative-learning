@@ -1,8 +1,9 @@
-"""Ridge linear map + nearest-centroid retrieval.
+"""Ridge linear map between the two prepared embedding spaces.
 
 Protocol matches `experiments/alignment_study.py`: mean-centre per modality
-with train statistics, L2-normalise, fit on label-matched train pairs, score
-mapped test vectors against train-set target centroids.
+with train statistics, L2-normalise (`prep`), fit on label-matched train pairs.
+`LinearMaps` is a harness method (see `harness`): it maps a raw cue to the
+other modality's prepared space, and the harness does the scoring.
 
 A static linear map has no mechanism for partial cues; imputation of the
 masked input (see `degrade`) is what makes this a fair degraded-cue baseline.
@@ -14,25 +15,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .. import config
+from .. import config, prep
 
 CHANCE = 1.0 / config.NUM_DIGITS
 N_PAIRS = 20_000
 RIDGE_LAM = 10.0
-
-
-def fit_prep(train_x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Centre with the train mean and L2-normalise. Returns (normalised, mean)."""
-    mu = train_x.mean(axis=0, keepdims=True)
-    return apply_prep(train_x, mu), mu
-
-
-def apply_prep(x: np.ndarray, mu: np.ndarray) -> np.ndarray:
-    """Apply a previously fitted train-mean centre + L2-normalise."""
-    a = x.astype(np.float64, copy=False) - mu
-    n = np.linalg.norm(a, axis=1, keepdims=True)
-    np.maximum(n, 1e-8, out=n)
-    return a / n
 
 
 def paired(
@@ -83,20 +70,23 @@ def trivial_floor(yte: np.ndarray, n_classes: int = config.NUM_DIGITS) -> dict[s
 
 @dataclass
 class LinearMaps:
+    """Harness method: raw embedding of one modality -> prepared other modality."""
+
     mu_image: np.ndarray
     mu_audio: np.ndarray
     W_i2a: np.ndarray
     W_a2i: np.ndarray
-    C_image: np.ndarray
-    C_audio: np.ndarray
 
-    def score_i2a(self, X_image: np.ndarray, y: np.ndarray) -> float:
-        mapped = apply_prep(X_image, self.mu_image) @ self.W_i2a
-        return nearest_centroid_acc(mapped, self.C_audio, y)
+    def predict_i2a(self, raw_image: np.ndarray) -> np.ndarray:
+        return _prep64(raw_image, self.mu_image) @ self.W_i2a
 
-    def score_a2i(self, X_audio: np.ndarray, y: np.ndarray) -> float:
-        mapped = apply_prep(X_audio, self.mu_audio) @ self.W_a2i
-        return nearest_centroid_acc(mapped, self.C_image, y)
+    def predict_a2i(self, raw_audio: np.ndarray) -> np.ndarray:
+        return _prep64(raw_audio, self.mu_audio) @ self.W_a2i
+
+
+def _prep64(x: np.ndarray, mu: np.ndarray) -> np.ndarray:
+    # float64, as before the move to `prep.py`; float32 shifts values by ~1e-6.
+    return prep.apply_prep(x.astype(np.float64), mu)
 
 
 def fit_maps(
@@ -109,15 +99,14 @@ def fit_maps(
     seed: int = 0,
 ) -> LinearMaps:
     """Fit both directions on clean train embeddings."""
-    Xi_n, mu_i = fit_prep(Xi)
-    Ya_n, mu_a = fit_prep(Ya)
+    p = prep.fit_prep(Xi.astype(np.float64), Ya.astype(np.float64))
+    Xi_n = prep.apply_prep(Xi.astype(np.float64), p.image_mean)
+    Ya_n = prep.apply_prep(Ya.astype(np.float64), p.audio_mean)
     rng = np.random.default_rng(seed)
     px, py = paired(Xi_n, yi, Ya_n, ya, n_pairs, rng)
     return LinearMaps(
-        mu_image=mu_i,
-        mu_audio=mu_a,
+        mu_image=p.image_mean,
+        mu_audio=p.audio_mean,
         W_i2a=fit_ridge(px, py, lam),
         W_a2i=fit_ridge(py, px, lam),
-        C_image=centroids(Xi_n, yi),
-        C_audio=centroids(Ya_n, ya),
     )

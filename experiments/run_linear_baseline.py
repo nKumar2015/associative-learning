@@ -40,7 +40,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 def _write_csv(path: Path, curves: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["r", "impute", "direction", "acc"])
+        w = csv.DictWriter(f, fieldnames=["r", "impute", "direction", "metric", "acc"])
         w.writeheader()
         w.writerows(curves)
 
@@ -54,23 +54,32 @@ def _plot(path: Path, curves: list[dict], floor: float) -> None:
         ("aud2img", "none"): ("o-", "C1", "aud->img, zero/silence fill"),
         ("aud2img", "mean"): ("s--", "C1", "aud->img, mean fill"),
     }
-    fig, ax = plt.subplots(figsize=(7.5, 4.5))
-    for (direction, impute), (fmt, color, label) in styles.items():
-        rows = sorted(
-            (c for c in curves if c["direction"] == direction and c["impute"] == impute),
-            key=lambda c: c["r"],
-        )
-        if not rows:
-            continue
-        ax.plot([c["r"] for c in rows], [c["acc"] for c in rows], fmt, color=color, label=label)
-    ax.axhline(floor, color="0.5", ls=":", lw=1, label=f"chance ({floor:.2f})")
-    ax.set_xlabel("retained fraction")
-    ax.set_ylabel("nearest-centroid accuracy")
-    ax.set_title("Linear map + imputation — degraded-cue retrieval")
-    ax.set_ylim(0.0, 1.0)
-    ax.set_xlim(0.0, 1.02)
-    ax.legend(frameon=False, fontsize=8)
-    ax.grid(True, alpha=0.3)
+    panels = {
+        "centroid": "nearest train-centroid accuracy",
+        "nn": "1-NN test-gallery accuracy",
+    }
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+    for ax, (metric, ylabel) in zip(axes, panels.items()):
+        for (direction, impute), (fmt, color, label) in styles.items():
+            rows = sorted(
+                (c for c in curves
+                 if c["direction"] == direction and c["impute"] == impute
+                 and c["metric"] == metric),
+                key=lambda c: c["r"],
+            )
+            if not rows:
+                continue
+            ax.plot([c["r"] for c in rows], [c["acc"] for c in rows], fmt,
+                    color=color, label=label)
+        ax.axhline(floor, color="0.5", ls=":", lw=1, label=f"chance ({floor:.2f})")
+        ax.set_xlabel("retained fraction")
+        ax.set_ylabel(ylabel)
+        ax.set_title(f"metric: {metric}")
+        ax.set_ylim(0.0, 1.0)
+        ax.set_xlim(0.0, 1.02)
+        ax.grid(True, alpha=0.3)
+    axes[0].legend(frameon=False, fontsize=8)
+    fig.suptitle("Linear map + imputation — degraded-cue retrieval")
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=140)
