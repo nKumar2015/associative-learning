@@ -76,3 +76,21 @@ def test_score_rejects_wrong_output_shape():
 
     with pytest.raises(ValueError, match="predict_i2a"):
         harness.score(_cues(), Bad())
+
+
+def test_score_within_scores_own_modality():
+    rows = harness.score_within(_cues())
+    acc = {(r["r"], r["direction"], r["metric"]): r["acc"] for r in rows}
+    assert {r["direction"] for r in rows} == {"img2img", "aud2aud"}
+    assert len(rows) == 2 * 2 * 2
+    # Clean cues: centroid is exact, and leave-one-out NN still finds a same-digit item.
+    for direction in ("img2img", "aud2aud"):
+        for metric in ("centroid", "nn"):
+            assert acc[(1.0, direction, metric)] == 1.0
+
+
+def test_nn_loo_excludes_the_query_itself():
+    # Each item's only same-label neighbour is itself: LOO must score 0, not 1.
+    y = np.arange(K)
+    x = _class_vectors(y)
+    assert harness.nn_accuracy_loo(x, x, y) == 0.0

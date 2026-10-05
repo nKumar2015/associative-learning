@@ -29,6 +29,12 @@ i.e. `prep.apply_prep(x, train_mean)` coordinates (they need not be unit-norm).
 * `centroid`: nearest train-class centroid of the target modality.
 * `nn`: 1-nearest-neighbour against the clean test-subsample gallery of the
   target modality (`eqprop.retrieval_accuracy`).
+
+`score_within(cues)` scores the degraded cues against their OWN modality's
+targets (img2img, aud2aud) with the same two metrics and no learned map: how
+much digit structure the frozen encoder keeps under each degradation. It is a
+reference, not a strict upper bound: a map trained on label-matched pairs is
+a supervised projection and already beats it on clean cues (0.95 vs 0.84).
 """
 
 from __future__ import annotations
@@ -303,6 +309,9 @@ class TestCues:
     audio_centroids: np.ndarray
     image_gallery: np.ndarray
     audio_gallery: np.ndarray
+    # Train-split centring vectors used for the targets (and `score_within`).
+    image_mean: np.ndarray
+    audio_mean: np.ndarray
     seed: int = 0
     full: bool = False
     retain: tuple[float, ...] = ()
@@ -328,6 +337,8 @@ def make_targets(
         "audio_centroids": centroids(prepped(audio_train, p.audio_mean), audio_train_y),
         "image_gallery": prepped(image_clean, p.image_mean),
         "audio_gallery": prepped(audio_clean, p.audio_mean),
+        "image_mean": p.image_mean,
+        "audio_mean": p.audio_mean,
     }
 
 
@@ -463,6 +474,47 @@ def score(cues: TestCues, method: Method) -> list[dict]:
     return curves
 
 
+def nn_accuracy_loo(queries: np.ndarray, gallery: np.ndarray, labels: np.ndarray) -> float:
+    """1-NN accuracy where query i is a version of gallery item i, which is excluded.
+
+    Without the exclusion a degraded cue would simply find its own clean copy,
+    which measures instance matching rather than retained digit information.
+    """
+    q = queries / np.maximum(np.linalg.norm(queries, axis=1, keepdims=True), 1e-8)
+    g = gallery / np.maximum(np.linalg.norm(gallery, axis=1, keepdims=True), 1e-8)
+    sims = q @ g.T
+    np.fill_diagonal(sims, -np.inf)
+    return float((labels[sims.argmax(axis=1)] == labels).mean())
+
+
+def score_within(cues: TestCues) -> list[dict]:
+    """Within-modality reference: degraded cue vs targets of its OWN modality.
+
+    No map is involved, so this is how much digit structure the frozen encoder
+    keeps under each degradation (see the module docstring for why it is not a
+    strict upper bound). `centroid` uses the train-class
+    centroids; `nn` uses the clean test gallery with the query's own item left
+    out (`nn_accuracy_loo`).
+    """
+    curves: list[dict] = []
+    for (r, impute), (img_emb, aud_emb) in cues.degraded.items():
+        img = prep.apply_prep(img_emb.astype(np.float64), cues.image_mean)
+        aud = prep.apply_prep(aud_emb.astype(np.float64), cues.audio_mean)
+        accs = {
+            ("img2img", "centroid"): nearest_centroid_acc(img, cues.image_centroids, cues.image_y),
+            ("img2img", "nn"): nn_accuracy_loo(img, cues.image_gallery, cues.image_y),
+            ("aud2aud", "centroid"): nearest_centroid_acc(aud, cues.audio_centroids, cues.audio_y),
+            ("aud2aud", "nn"): nn_accuracy_loo(aud, cues.audio_gallery, cues.audio_y),
+        }
+        for (direction, metric), acc in accs.items():
+            curves.append({
+                "r": float(r), "impute": impute, "direction": direction,
+                "metric": metric, "acc": float(acc),
+            })
+            print(f"  [{direction} {impute} r={r} {metric}] acc={acc:.3f}")
+    return curves
+
+
 def run(
     n: int = DEFAULT_N,
     retain: tuple[float, ...] = DEFAULT_RETAIN,
@@ -506,4 +558,5 @@ def run(
         "full_cue_nn": full_cue_nn,
         "sanity": cues.sanity,
         "curves": score(cues, maps),
+        "within": score_within(cues),
     }

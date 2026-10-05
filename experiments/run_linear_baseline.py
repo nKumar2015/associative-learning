@@ -45,7 +45,7 @@ def _write_csv(path: Path, curves: list[dict]) -> None:
         w.writerows(curves)
 
 
-def _plot(path: Path, curves: list[dict], floor: float) -> None:
+def _plot(path: Path, curves: list[dict], within: list[dict], floor: float) -> None:
     import matplotlib.pyplot as plt
 
     styles = {
@@ -71,6 +71,16 @@ def _plot(path: Path, curves: list[dict], floor: float) -> None:
                 continue
             ax.plot([c["r"] for c in rows], [c["acc"] for c in rows], fmt,
                     color=color, label=label)
+        for direction, impute in sorted({(c["direction"], c["impute"]) for c in within}):
+            rows = sorted(
+                (c for c in within
+                 if c["direction"] == direction and c["impute"] == impute
+                 and c["metric"] == metric),
+                key=lambda c: c["r"],
+            )
+            fmt = "-" if impute == "none" else "--"
+            ax.plot([c["r"] for c in rows], [c["acc"] for c in rows], fmt,
+                    color="0.6", lw=0.8, label=f"{direction} (no map), {impute} fill")
         ax.axhline(floor, color="0.5", ls=":", lw=1, label=f"chance ({floor:.2f})")
         ax.set_xlabel("retained fraction")
         ax.set_ylabel(ylabel)
@@ -105,8 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     csv_path = out / "linear_baseline.csv"
     png_path = out / "linear_baseline.png"
     json_path.write_text(json.dumps(result, indent=2))
-    _write_csv(csv_path, result["curves"])
-    _plot(png_path, result["curves"], result["floor"]["chance"])
+    _write_csv(csv_path, result["curves"] + result["within"])
+    _plot(png_path, result["curves"], result["within"], result["floor"]["chance"])
     print(f"  [write] {json_path}")
     print(f"  [write] {csv_path}")
     print(f"  [write] {png_path}")
