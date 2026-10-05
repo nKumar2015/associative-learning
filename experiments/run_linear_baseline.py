@@ -5,9 +5,12 @@ on degraded train cues), degrades held-out test inputs in pixel / fbank space,
 re-encodes them, and scores retrieval in the other modality. Default is a
 1,000-per-modality subsample; pass `--full` for the complete test sets.
 
-    uv run experiments/run_linear_baseline.py
+Writes `results/baseline_linear.json` via `tracking.save_result` (per-seed rows
+plus mean / std per point), and a gitignored `.csv` / `.png` of the aggregate.
+
+    uv run experiments/run_linear_baseline.py --seeds 0 1 2
     uv run experiments/run_linear_baseline.py --full
-    uv run experiments/run_linear_baseline.py --n 200 --retain 1.0 0.5
+    uv run experiments/run_linear_baseline.py --n 200 --retain 1.0 0.5 --n-train-degraded 500
     uv run experiments/run_linear_baseline.py --degradations patch time
 """
 
@@ -15,15 +18,18 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from associative_learning import config, degrade, harness
+from associative_learning import config, degrade, harness, tracking
 
+RESULT_NAME = "baseline_linear"
 METHODS = ("linear_clean", "linear_degtrained")
+AGG_KEYS = ("method", "degradation", "impute", "direction", "metric", "r")
 # Validated categorical slots 1-4 (dataviz palette); marker = fill as a second cue.
 SERIES = {
     ("linear_clean", "none"): ("#2a78d6", "o"),
@@ -44,7 +50,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="label-stratified test subsample size per modality")
     p.add_argument("--retain", type=float, nargs="+", default=list(harness.DEFAULT_RETAIN),
                    help="retained fractions to sweep, e.g. 1.0 0.5 0.1")
-    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--seeds", type=int, nargs="+", default=[0],
+                   help="test subsample / mask seeds; aggregated as mean and std")
     p.add_argument("--n-train-degraded", type=int, default=harness.DEFAULT_N_TRAIN_DEGRADED,
                    help="label-stratified TRAIN subsample per modality for linear_degtrained")
     p.add_argument("--degradations", nargs="+",
@@ -141,6 +148,23 @@ def _plot(
     plt.close(fig)
 
 
+def aggregate(rows: list[dict]) -> list[dict]:
+    """Mean and sample std (ddof=1; 0 for one seed) over seeds, per AGG_KEYS group."""
+    groups: dict[tuple, list[float]] = {}
+    for row in rows:
+        groups.setdefault(tuple(row[k] for k in AGG_KEYS), []).append(row["acc"])
+    out = []
+    for key, accs in groups.items():
+        a = np.asarray(accs)
+        out.append({
+            **dict(zip(AGG_KEYS, key, strict=True)),
+            "acc": float(a.mean()),
+            "std": float(a.std(ddof=1)) if len(a) > 1 else 0.0,
+            "n_seeds": len(a),
+        })
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     degradations = _split_degradations(args.degradations)
@@ -148,28 +172,59 @@ def main(argv: list[str] | None = None) -> int:
     print("=" * 62)
     print("Linear map + imputation baselines")
     print("=" * 62)
-    result = harness.run(
-        n=args.n,
-        retain=tuple(args.retain),
-        seed=args.seed,
-        full=args.full,
-        skip_sanity=args.skip_sanity,
-        n_train_degraded=args.n_train_degraded,
-        degradations=degradations,
-    )
+    per_seed: dict[str, dict] = {}
+    rows: list[dict] = []
+    for i, seed in enumerate(args.seeds):
+        print(f"--- seed {seed} ---")
+        result = harness.run(
+            n=args.n,
+            retain=tuple(args.retain),
+            seed=seed,
+            full=args.full,
+            # The re-encode check is per encode path, not per seed: once is enough.
+            skip_sanity=args.skip_sanity or i > 0,
+            n_train_degraded=args.n_train_degraded,
+            degradations=degradations,
+        )
+        seed_rows = result["curves"] + [{"method": "within", **r} for r in result["within"]]
+        rows += [{"seed": seed, **r} for r in seed_rows]
+        per_seed[str(seed)] = {
+            k: result[k] for k in (
+                "full_cue", "full_cue_nn", "sanity", "train_encode_seconds", "floor",
+            )
+        } | {"rows": seed_rows}
+
+    agg = aggregate(rows)
+    first = per_seed[str(args.seeds[0])]
+    payload = {
+        "methods": list(METHODS),
+        "n_image": result["n_image"],
+        "n_audio": result["n_audio"],
+        "full": args.full,
+        "seeds": list(args.seeds),
+        "retain": result["retain"],
+        "degradations": result["degradations"],
+        "n_train_degraded": result["n_train_degraded"],
+        "train_retain": result["train_retain"],
+        "train_seed_offset": harness.TRAIN_SEED_OFFSET,
+        "sanity": {s: v["sanity"] for s, v in per_seed.items() if v["sanity"]},
+        "floor": first["floor"],
+        "std_ddof": 1,
+        "aggregate": agg,
+        "per_seed": per_seed,
+    }
+    tracking.save_result(RESULT_NAME, payload)
 
     out = config.RESULTS_DIR
-    out.mkdir(parents=True, exist_ok=True)
-    json_path = out / "linear_baseline.json"
-    csv_path = out / "linear_baseline.csv"
-    png_path = out / "linear_baseline.png"
-    json_path.write_text(json.dumps(result, indent=2))
-    within = [{"method": "within", **row} for row in result["within"]]
-    _write_csv(csv_path, result["curves"] + within)
-    _plot(png_path, result["curves"], result["within"], degradations,
-          result["floor"]["chance"],
-          f"Linear baselines, degraded-cue retrieval (n={result['n_image']}, seed {args.seed})")
-    print(f"  [write] {json_path}")
+    csv_path = out / f"{RESULT_NAME}.csv"
+    png_path = out / f"{RESULT_NAME}.png"
+    _write_csv(csv_path, agg)
+    seeds = ", ".join(str(s) for s in args.seeds)
+    _plot(png_path, [r for r in agg if r["method"] != "within"],
+          [r for r in agg if r["method"] == "within"], degradations,
+          first["floor"]["chance"],
+          f"Linear baselines, degraded-cue retrieval "
+          f"(n={result['n_image']} per modality, mean ± std over seeds {seeds})")
     print(f"  [write] {csv_path}")
     print(f"  [write] {png_path}")
     print("Done.")
