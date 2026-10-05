@@ -11,6 +11,8 @@ Two steps, so every method sees the same cues and the same scoring:
 
 `build_test_cues` does the leakage checks, the label-stratified subsample, the
 clean re-encode sanity check and the degraded re-encodes. It fits no model.
+`build_train_cues` degrades a TRAIN subsample the same way (with a different
+mask seed), for methods that are fitted on degraded cues.
 
 Method interface
 ----------------
@@ -40,6 +42,7 @@ a supervised projection and already beats it on clean cues (0.95 vs 0.84).
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -47,7 +50,13 @@ from typing import Protocol
 import numpy as np
 
 from . import config, datasets, degrade, encoders, pipeline, prep
-from .baselines.linear import centroids, fit_maps, nearest_centroid_acc, trivial_floor
+from .baselines.linear import (
+    centroids,
+    fit_degtrained_maps,
+    fit_maps,
+    nearest_centroid_acc,
+    trivial_floor,
+)
 from .datasets import Sample
 from .eqprop import retrieval_accuracy
 
@@ -57,6 +66,11 @@ SANITY_COSINE = 0.99
 MEAN_IMAGE_N = 512
 MEAN_AUDIO_N = 256
 DEGRADATION = {"image": "patch", "audio": "time"}
+DEFAULT_N_TRAIN_DEGRADED = 3000
+TRAIN_RETAIN = (1.0, 0.75, 0.5, 0.25, 0.1)
+# Degraded-train subsample and masks use seed + offset. MNIST train and test
+# indices overlap, so the same seed would give train item i the mask of test item i.
+TRAIN_SEED_OFFSET = 10_000
 
 
 def _load_npz(name: str) -> np.lib.npyio.NpzFile:
@@ -140,9 +154,11 @@ def _cosine_mean(a: np.ndarray, b: np.ndarray) -> float:
 
 def _cache_path(
     modality: str, degradation: str, impute: str, r: float, n: int, seed: int,
+    split: str = "test",
 ) -> Path:
-    # The seed picks both the test subsample and the masks, so it must key the cache.
-    return config.DEGRADED_DIR / f"{modality}_{degradation}_{impute}_r{r}_{n}_s{seed}.npz"
+    # The seed picks both the subsample and the masks, so it must key the cache.
+    tag = "" if split == "test" else f"_{split}"
+    return config.DEGRADED_DIR / f"{modality}_{degradation}_{impute}_r{r}_{n}_s{seed}{tag}.npz"
 
 
 def _save_cache(path: Path, embeddings: np.ndarray, keys: np.ndarray) -> None:
@@ -434,6 +450,97 @@ def build_test_cues(
     )
 
 
+@dataclass
+class TrainCues:
+    """Degraded TRAIN embeddings (raw), stacked over every (r, impute) level.
+
+    r = 1.0 contributes the clean subsample once; each r < 1 contributes one
+    re-encoded copy per imputation mode.
+    """
+
+    __test__ = False
+
+    image: np.ndarray
+    image_y: np.ndarray
+    audio: np.ndarray
+    audio_y: np.ndarray
+    n: int
+    seed: int  # the offset train seed
+    retain: tuple[float, ...] = ()
+    encode_seconds: float = 0.0
+
+
+def build_train_cues(
+    n: int = DEFAULT_N_TRAIN_DEGRADED,
+    retain: tuple[float, ...] = TRAIN_RETAIN,
+    seed: int = 0,
+) -> TrainCues:
+    """Degrade and re-encode a label-stratified TRAIN subsample, for fitting.
+
+    Fills are the same train statistics `build_test_cues(seed=seed)` uses, so a
+    method sees identical imputation at fit and test time; only the subsample
+    and the masks (seed + TRAIN_SEED_OFFSET) differ.
+    """
+    tseed = seed + TRAIN_SEED_OFFSET
+    image_train = _load_npz("image_train")
+    audio_train = _load_npz("audio_train")
+    manifest = json.loads(config.MANIFEST_PATH.read_text())
+
+    img_idx = stratified_indices(image_train["label"], n, tseed)
+    aud_idx = stratified_indices(audio_train["label"], n, tseed)
+    img_keys = _keys(image_train)[img_idx]
+    aud_keys = _keys(audio_train)[aud_idx]
+    img_y = image_train["label"][img_idx]
+    aud_y = audio_train["label"][aud_idx]
+    if not all(k.startswith("mnist:train:") for k in img_keys):
+        raise AssertionError("degraded-train image subsample contains non-train keys")
+    train_spk = set(str(s) for s in manifest["split"]["train_speakers"])
+    spk = set(np.asarray(audio_train["speaker_id"])[aud_idx].astype(str))
+    if spk - train_spk:
+        raise AssertionError(f"degraded-train audio uses test speakers: {sorted(spk - train_spk)}")
+    print(f"  [train] degraded-train subsample images={len(img_idx)} audio={len(aud_idx)}")
+
+    img_samples = match_samples(img_keys, _by_key(datasets.load_mnist("train")))
+    aud_samples = match_samples(aud_keys, _by_key(datasets.load_audiomnist()))
+    img_bs, aud_bs = _cpu_batches()
+    mean_img = train_image_mean(seed=seed)
+    silence = encoders.silence_fbank()
+    mean_fbank = train_audio_fbank_mean(seed=seed)
+
+    t0 = time.perf_counter()
+    img_sets: list[np.ndarray] = []
+    aud_sets: list[np.ndarray] = []
+    retain_levels = tuple(sorted(retain, reverse=True))
+    for r in retain_levels:
+        if r >= 1.0:
+            img_sets.append(image_train["embeddings"][img_idx])
+            aud_sets.append(audio_train["embeddings"][aud_idx])
+            continue
+        for impute in degrade.IMPUTATIONS:
+            img_sets.append(encode_degraded_images(
+                img_samples, r, _image_fill(impute, mean_img), tseed,
+                _cache_path("image", DEGRADATION["image"], impute, r, len(img_idx), tseed, "train"),
+                img_keys, img_bs,
+            ))
+            aud_sets.append(encode_degraded_audio(
+                aud_samples, r, _audio_fill(impute, silence, mean_fbank), tseed,
+                _cache_path("audio", DEGRADATION["audio"], impute, r, len(aud_idx), tseed, "train"),
+                aud_keys, aud_bs,
+            ))
+    elapsed = time.perf_counter() - t0
+    print(f"  [train] degraded-train encode (or cache load) took {elapsed:.0f}s")
+    return TrainCues(
+        image=np.concatenate(img_sets),
+        image_y=np.tile(img_y, len(img_sets)),
+        audio=np.concatenate(aud_sets),
+        audio_y=np.tile(aud_y, len(aud_sets)),
+        n=len(img_idx),
+        seed=tseed,
+        retain=tuple(float(r) for r in retain_levels),
+        encode_seconds=elapsed,
+    )
+
+
 def score_cues(
     cues: TestCues, method: Method, image_emb: np.ndarray, audio_emb: np.ndarray,
 ) -> dict[tuple[str, str], float]:
@@ -521,42 +628,61 @@ def run(
     seed: int = 0,
     full: bool = False,
     skip_sanity: bool = False,
+    n_train_degraded: int = DEFAULT_N_TRAIN_DEGRADED,
 ) -> dict:
-    """Linear-map baseline: build the cues, fit ridge maps on clean train, score."""
+    """Linear baselines: build the cues, fit both ridge-map variants, score both.
+
+    `linear_clean` is fitted on clean train pairs; `linear_degtrained` on
+    degraded train cues mapped to clean label-matched targets.
+    """
     cues = build_test_cues(n, retain, seed, full, skip_sanity)
 
-    print("  [fit] ridge maps on clean train embeddings")
     image_train = _load_npz("image_train")
     audio_train = _load_npz("audio_train")
-    maps = fit_maps(
-        image_train["embeddings"], image_train["label"],
-        audio_train["embeddings"], audio_train["label"],
-        seed=seed,
+    Xi, yi = image_train["embeddings"], image_train["label"]
+    Ya, ya = audio_train["embeddings"], audio_train["label"]
+    print("  [fit] linear_clean: ridge maps on clean train embeddings")
+    methods = {"linear_clean": fit_maps(Xi, yi, Ya, ya, seed=seed)}
+    train = build_train_cues(n_train_degraded, TRAIN_RETAIN, seed)
+    print(f"  [fit] linear_degtrained: ridge maps on {len(train.image)} degraded train cues")
+    methods["linear_degtrained"] = fit_degtrained_maps(
+        train.image, train.image_y, train.audio, train.audio_y,
+        Xi, yi, Ya, ya, seed=train.seed,
     )
 
-    clean = score_cues(cues, maps, cues.image_clean, cues.audio_clean)
-    full_cue = {d: float(clean[(d, "centroid")]) for d in DIRECTIONS}
-    full_cue_nn = {d: float(clean[(d, "nn")]) for d in DIRECTIONS}
-    print(
-        f"  [full-cue] img->aud={full_cue['img2aud']:.3f}  "
-        f"aud->img={full_cue['aud2img']:.3f}  (centroid)"
-    )
-    if full_cue["img2aud"] < 0.85 or full_cue["aud2img"] < 0.85:
+    full_cue: dict[str, dict[str, float]] = {}
+    full_cue_nn: dict[str, dict[str, float]] = {}
+    for name, method in methods.items():
+        clean = score_cues(cues, method, cues.image_clean, cues.audio_clean)
+        full_cue[name] = {d: float(clean[(d, "centroid")]) for d in DIRECTIONS}
+        full_cue_nn[name] = {d: float(clean[(d, "nn")]) for d in DIRECTIONS}
+        print(
+            f"  [full-cue {name}] img->aud={full_cue[name]['img2aud']:.3f}  "
+            f"aud->img={full_cue[name]['aud2img']:.3f}  (centroid)"
+        )
+    if min(full_cue["linear_clean"].values()) < 0.85:
         print(
             "  [warn] full-cue is well below the ~0.94 / ~0.93 alignment-study "
             "numbers; the map or subsample may be wrong"
         )
 
+    curves: list[dict] = []
+    for name, method in methods.items():
+        print(f"  [score] {name}")
+        curves += [{"method": name, **row} for row in score(cues, method)]
     return {
         "n_image": int(len(cues.image_y)),
         "n_audio": int(len(cues.audio_y)),
         "seed": seed,
         "full": full,
         "retain": list(cues.retain),
+        "n_train_degraded": train.n,
+        "train_retain": list(train.retain),
+        "train_encode_seconds": train.encode_seconds,
         "floor": {k: float(v) for k, v in trivial_floor(cues.image_y).items()},
         "full_cue": full_cue,
         "full_cue_nn": full_cue_nn,
         "sanity": cues.sanity,
-        "curves": score(cues, maps),
+        "curves": curves,
         "within": score_within(cues),
     }

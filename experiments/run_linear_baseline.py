@@ -32,6 +32,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--retain", type=float, nargs="+", default=list(harness.DEFAULT_RETAIN),
                    help="retained fractions to sweep, e.g. 1.0 0.5 0.1")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--n-train-degraded", type=int, default=harness.DEFAULT_N_TRAIN_DEGRADED,
+                   help="label-stratified TRAIN subsample per modality for linear_degtrained")
     p.add_argument("--skip-sanity", action="store_true",
                    help="skip the clean re-encode cosine check (faster reruns)")
     return p.parse_args(argv)
@@ -40,7 +42,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 def _write_csv(path: Path, curves: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["r", "impute", "direction", "metric", "acc"])
+        w = csv.DictWriter(f, fieldnames=["method", "r", "impute", "direction", "metric", "acc"])
         w.writeheader()
         w.writerows(curves)
 
@@ -48,11 +50,16 @@ def _write_csv(path: Path, curves: list[dict]) -> None:
 def _plot(path: Path, curves: list[dict], within: list[dict], floor: float) -> None:
     import matplotlib.pyplot as plt
 
+    # colour = direction, marker = fill, line style = method
     styles = {
-        ("img2aud", "none"): ("o-", "C0", "img->aud, zero/silence fill"),
-        ("img2aud", "mean"): ("s--", "C0", "img->aud, mean fill"),
-        ("aud2img", "none"): ("o-", "C1", "aud->img, zero/silence fill"),
-        ("aud2img", "mean"): ("s--", "C1", "aud->img, mean fill"),
+        (method, direction, impute): (
+            ("o" if impute == "none" else "s") + ("-" if method == "linear_clean" else "--"),
+            "C0" if direction == "img2aud" else "C1",
+            f"{method} {direction}, {'zero/silence' if impute == 'none' else 'mean'} fill",
+        )
+        for method in ("linear_clean", "linear_degtrained")
+        for direction in ("img2aud", "aud2img")
+        for impute in ("none", "mean")
     }
     panels = {
         "centroid": "nearest train-centroid accuracy",
@@ -60,10 +67,11 @@ def _plot(path: Path, curves: list[dict], within: list[dict], floor: float) -> N
     }
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
     for ax, (metric, ylabel) in zip(axes, panels.items()):
-        for (direction, impute), (fmt, color, label) in styles.items():
+        for (method, direction, impute), (fmt, color, label) in styles.items():
             rows = sorted(
                 (c for c in curves
-                 if c["direction"] == direction and c["impute"] == impute
+                 if c["method"] == method
+                 and c["direction"] == direction and c["impute"] == impute
                  and c["metric"] == metric),
                 key=lambda c: c["r"],
             )
@@ -88,7 +96,7 @@ def _plot(path: Path, curves: list[dict], within: list[dict], floor: float) -> N
         ax.set_ylim(0.0, 1.0)
         ax.set_xlim(0.0, 1.02)
         ax.grid(True, alpha=0.3)
-    axes[0].legend(frameon=False, fontsize=8)
+    axes[0].legend(frameon=False, fontsize=6)
     fig.suptitle("Linear map + imputation — degraded-cue retrieval")
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         seed=args.seed,
         full=args.full,
         skip_sanity=args.skip_sanity,
+        n_train_degraded=args.n_train_degraded,
     )
 
     out = config.RESULTS_DIR

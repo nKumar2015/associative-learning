@@ -5,8 +5,14 @@ with train statistics, L2-normalise (`prep`), fit on label-matched train pairs.
 `LinearMaps` is a harness method (see `harness`): it maps a raw cue to the
 other modality's prepared space, and the harness does the scoring.
 
-A static linear map has no mechanism for partial cues; imputation of the
-masked input (see `degrade`) is what makes this a fair degraded-cue baseline.
+Two variants, scored by the harness on identical cues:
+
+* `linear_clean` (`fit_maps`): fitted on clean train pairs only. A static map
+  has no mechanism for partial cues; imputation of the masked input (see
+  `degrade`) is all it gets.
+* `linear_degtrained` (`fit_degtrained_maps`): fitted on degraded, re-encoded
+  TRAIN cues mapped to clean label-matched targets, so it has seen the kinds
+  of degradation it is tested on. This is the fair bar for the core.
 """
 
 from __future__ import annotations
@@ -109,4 +115,39 @@ def fit_maps(
         mu_audio=p.audio_mean,
         W_i2a=fit_ridge(px, py, lam),
         W_a2i=fit_ridge(py, px, lam),
+    )
+
+
+def fit_degtrained_maps(
+    Xi_deg: np.ndarray,
+    yi_deg: np.ndarray,
+    Ya_deg: np.ndarray,
+    ya_deg: np.ndarray,
+    Xi: np.ndarray,
+    yi: np.ndarray,
+    Ya: np.ndarray,
+    ya: np.ndarray,
+    lam: float = RIDGE_LAM,
+    seed: int = 0,
+) -> LinearMaps:
+    """Fit both directions from degraded train cues to clean train targets.
+
+    `X*_deg` are raw degraded TRAIN embeddings (any mix of levels and fills);
+    `Xi` / `Ya` are the clean train sets. Cues are prepped with the CLEAN train
+    means, exactly as test cues are, and each pair is a cue plus a random clean
+    same-digit item of the other modality (`paired`).
+    """
+    p = prep.fit_prep(Xi.astype(np.float64), Ya.astype(np.float64))
+    Xi_n = prep.apply_prep(Xi.astype(np.float64), p.image_mean)
+    Ya_n = prep.apply_prep(Ya.astype(np.float64), p.audio_mean)
+    Xi_deg_n = prep.apply_prep(Xi_deg.astype(np.float64), p.image_mean)
+    Ya_deg_n = prep.apply_prep(Ya_deg.astype(np.float64), p.audio_mean)
+    rng = np.random.default_rng(seed)
+    ci, ta = paired(Xi_deg_n, yi_deg, Ya_n, ya, max(N_PAIRS, len(Xi_deg_n)), rng)
+    ca, ti = paired(Ya_deg_n, ya_deg, Xi_n, yi, max(N_PAIRS, len(Ya_deg_n)), rng)
+    return LinearMaps(
+        mu_image=p.image_mean,
+        mu_audio=p.audio_mean,
+        W_i2a=fit_ridge(ci, ta, lam),
+        W_a2i=fit_ridge(ca, ti, lam),
     )
