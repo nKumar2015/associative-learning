@@ -37,6 +37,33 @@ i.e. `prep.apply_prep(x, train_mean)` coordinates (they need not be unit-norm).
 * `nn`: 1-nearest-neighbour against the clean test-subsample gallery of the
   target modality (`eqprop.retrieval_accuracy`).
 
+How to score a new method
+-------------------------
+Wrap the trained model in an object with the two methods above. For the
+EqProp core (which takes PREPPED cues and returns a block of its state):
+
+    class CoreMethod:
+        def __init__(self, core, means, mode="tanh"):
+            self.core, self.means, self.mode = core, means, mode
+
+        def predict_i2a(self, raw_image_emb):
+            x = prep.apply_prep(raw_image_emb, self.means.image_mean)
+            return eqprop.predict(self.core, x, src_is_img=True, mode=self.mode)
+
+        def predict_a2i(self, raw_audio_emb):
+            x = prep.apply_prep(raw_audio_emb, self.means.audio_mean)
+            return eqprop.predict(self.core, x, src_is_img=False, mode=self.mode)
+
+    for seed in (0, 1, 2):
+        cues = harness.build_test_cues(n=1000, seed=seed)  # cached re-encodes
+        rows = harness.score(cues, CoreMethod(core, prep.fit_prep(img_tr, aud_tr)))
+
+`means` must be fitted on TRAIN embeddings. Use the same n, seeds and retain
+levels as `results/baseline_linear.json` so the rows line up with the linear
+baselines, and save them with `tracking.save_result`. A method fitted on
+degraded cues should draw them from `build_train_cues` (separate mask seed),
+never from the test cues.
+
 `score_within(cues)` scores the degraded cues against their OWN modality's
 targets (img2img, aud2aud) with the same two metrics and no learned map: how
 much digit structure the frozen encoder keeps under each degradation. It is a

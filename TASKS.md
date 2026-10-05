@@ -16,8 +16,8 @@ Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-o
 | Embedding pipeline (generate, verify, publish) | ✅ Done |
 | Decoder feasibility | ✅ Prototyped |
 | **The core (EqProp)** | ⬜ **Not started — largest piece** |
-| Degradation harness | ⬜ Not started |
-| Baselines | ⬜ Not started |
+| Degradation harness | ✅ Done for 2 + 2 types (image patch / occlusion, audio time / truncation) |
+| Baselines | 🟡 Linear done (clean-trained + degradation-trained); others not started |
 | Evaluation + writeup | ⬜ Not started |
 
 **Foundation is ready.** 100k verified embeddings (70k MNIST images, 30k AudioMNIST clips,
@@ -77,12 +77,22 @@ as the primary failure mode.
 
 Without this, there is no way to test the project's goal.
 
-- [ ] Degradation functions, parameterised by *retained fraction*:
-  - images: patch masking, occlusion, pixel dropout, noise
-  - audio: time-frame masking, frequency-band masking, truncation
-- [ ] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking)
-- [ ] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
-- [ ] Metrics: target-modality retrieval accuracy vs retention, both directions
+- Degradation functions (`degrade.py`), parameterised by *retained fraction*, masks nested
+  across r and seeded per sample:
+  - [x] images: patch masking, occlusion
+  - [ ] images: pixel dropout, noise
+  - [x] audio: time-frame masking, truncation
+  - [ ] audio: frequency-band masking
+- [x] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking);
+  degraded embeddings cached in `data/degraded/`, keyed by seed and checked by key on load
+- [x] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
+  (`harness.assert_no_leakage`; degraded-train cues use a separate seed and train keys only)
+- [x] Metrics: target-modality retrieval accuracy vs retention, both directions — `centroid`
+  (nearest train-class centroid) and `nn` (1-NN on the clean test gallery), plus a
+  within-modality, no-map reference (`harness.score_within`)
+
+New methods plug in through `harness.build_test_cues` + `harness.score`; see "How to score a
+new method" in `src/associative_learning/harness.py`.
 
 ## C. Decoders  ← mildly specified, feasibility proven
 
@@ -96,8 +106,16 @@ variance explained.
 
 ## D. Baselines  ← required for any credible claim
 
-- [ ] **Linear map + imputation** — the fair partial-cue comparison. *Do this early*; it is
-  cheap and sets the bar.
+- [x] **Linear map + imputation** — the fair partial-cue comparison
+  (`baselines/linear.py`, `experiments/run_linear_baseline.py`, `results/baseline_linear.json`).
+  Two variants, scored on identical cues:
+  - `linear_clean`: ridge map fitted on clean label-matched train pairs; degraded cues get
+    only imputation (zero/silence or train-mean fill).
+  - `linear_degtrained`: ridge map fitted on degraded, re-encoded TRAIN cues (3,000 per
+    modality, every degradation type, r ∈ {1, 0.75, 0.5, 0.25, 0.1}, both fills) mapped to clean
+    label-matched targets. **This is the bar the core must beat.**
+
+LINEAR_RESULTS_PLACEHOLDER
 - [ ] InfoNCE dual encoder (proposal's standard baseline)
 - [ ] DEQ via `jaxopt.Broyden` (proposal's Alternative A)
 - [ ] Echo State Network (proposal's Alternative B)
