@@ -46,6 +46,17 @@ dev = [
     "ruff>=0.16.9",
 ]
 
+# PyPI's Windows torch wheels are CPU-only; pull CUDA builds there. Linux and
+# macOS keep resolving from PyPI.
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
+torchaudio = [{ index = "pytorch-cu130", marker = "sys_platform == 'win32'" }]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
