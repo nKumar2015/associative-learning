@@ -33,7 +33,6 @@ def _cues() -> harness.TestCues:
     audio_y = np.repeat(np.arange(K), 2)
     image_clean = _class_vectors(image_y)
     audio_clean = _class_vectors(audio_y)
-    blank = (np.zeros_like(image_clean), np.zeros_like(audio_clean))
     targets = harness.make_targets(
         image_clean, image_y, audio_clean, audio_y, image_clean, audio_clean,
     )
@@ -42,7 +41,14 @@ def _cues() -> harness.TestCues:
         audio_y=audio_y,
         image_clean=image_clean,
         audio_clean=audio_clean,
-        degraded={(1.0, "none"): (image_clean, audio_clean), (0.5, "none"): blank},
+        image_degraded={
+            ("patch", 1.0, "none"): image_clean,
+            ("patch", 0.5, "none"): np.zeros_like(image_clean),
+        },
+        audio_degraded={
+            ("time", 1.0, "none"): audio_clean,
+            ("time", 0.5, "none"): np.zeros_like(audio_clean),
+        },
         retain=(1.0, 0.5),
         **targets,
     )
@@ -50,10 +56,21 @@ def _cues() -> harness.TestCues:
 
 def test_score_rows_cover_every_level_direction_metric():
     rows = harness.score(_cues(), _Identity())
-    keys = {(r["r"], r["impute"], r["direction"], r["metric"]) for r in rows}
+    keys = {(r["degradation"], r["r"], r["impute"], r["direction"], r["metric"]) for r in rows}
     assert len(rows) == len(keys) == 2 * 2 * 2
     assert {r["metric"] for r in rows} == {"centroid", "nn"}
     assert {r["direction"] for r in rows} == {"img2aud", "aud2img"}
+    # Each direction is scored on its cue modality's degradation.
+    assert {(r["direction"], r["degradation"]) for r in rows} == {
+        ("img2aud", "patch"), ("aud2img", "time"),
+    }
+
+
+def test_unknown_degradation_is_rejected():
+    with pytest.raises(ValueError, match="image degradations"):
+        harness.check_degradations({"image": ("blur",), "audio": ("time",)})
+    with pytest.raises(ValueError, match="audio degradations"):
+        harness.check_degradations({"image": ("patch",), "audio": ("patch",)})
 
 
 def test_score_full_and_empty_cues():
