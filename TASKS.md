@@ -15,9 +15,9 @@ Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-o
 |---|---|
 | Embedding pipeline (generate, verify, publish) | ✅ Done |
 | Decoder feasibility | ✅ Prototyped |
-| **The core (EqProp)** | ⬜ **Not started — largest piece** |
-| Degradation harness | ⬜ Not started |
-| Baselines | ⬜ Not started |
+| **The core (EqProp)** | 🟡 **Implemented (`eqprop.py`); degraded-cue scoring through the harness pending** |
+| Degradation harness | ✅ Done for 2 + 2 types (image patch / occlusion, audio time / truncation) |
+| Baselines | 🟡 Linear done (clean-trained + degradation-trained); others not started |
 | Evaluation + writeup | ⬜ Not started |
 
 **Foundation is ready.** 100k verified embeddings (70k MNIST images, 30k AudioMNIST clips,
@@ -77,12 +77,22 @@ as the primary failure mode.
 
 Without this, there is no way to test the project's goal.
 
-- [ ] Degradation functions, parameterised by *retained fraction*:
-  - images: patch masking, occlusion, pixel dropout, noise
-  - audio: time-frame masking, frequency-band masking, truncation
-- [ ] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking)
-- [ ] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
-- [ ] Metrics: target-modality retrieval accuracy vs retention, both directions
+- Degradation functions (`degrade.py`), parameterised by *retained fraction*, masks nested
+  across r and seeded per sample:
+  - [x] images: patch masking, occlusion
+  - [ ] images: pixel dropout, noise
+  - [x] audio: time-frame masking, truncation
+  - [ ] audio: frequency-band masking
+- [x] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking);
+  degraded embeddings cached in `data/degraded/`, keyed by seed and checked by key on load
+- [x] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
+  (`harness.assert_no_leakage`; degraded-train cues use a separate seed and train keys only)
+- [x] Metrics: target-modality retrieval accuracy vs retention, both directions — `centroid`
+  (nearest train-class centroid) and `nn` (1-NN on the clean test gallery), plus a
+  within-modality, no-map reference (`harness.score_within`)
+
+New methods plug in through `harness.build_test_cues` + `harness.score`; see "How to score a
+new method" in `src/associative_learning/harness.py`.
 
 ## C. Decoders  ← mildly specified, feasibility proven
 
@@ -96,8 +106,41 @@ variance explained.
 
 ## D. Baselines  ← required for any credible claim
 
-- [ ] **Linear map + imputation** — the fair partial-cue comparison. *Do this early*; it is
-  cheap and sets the bar.
+- [x] **Linear map + imputation** — the fair partial-cue comparison
+  (`baselines/linear.py`, `experiments/run_linear_baseline.py`, `results/baseline_linear.json`).
+  Two variants, scored on identical cues:
+  - `linear_clean`: ridge map fitted on clean label-matched train pairs; degraded cues get
+    only imputation (zero/silence or train-mean fill).
+  - `linear_degtrained`: ridge map fitted on degraded, re-encoded TRAIN cues (3,000 per
+    modality, every degradation type, r ∈ {1, 0.75, 0.5, 0.25, 0.1}, both fills) mapped to clean
+    label-matched targets. **This is the bar the core must beat.**
+
+### Linear baseline results
+
+Mean ± std over seeds 0, 1, 2; n = 1,000 test items per modality (unseen images, unseen
+speakers). Centroid metric, 1-NN in brackets, better of the two fills at each point. "Own
+modality" scores the degraded cue against its own modality's centroids with no map: a no-map
+reference, **not** an upper bound (the label-mediated ridge map acts as a supervised projection
+and beats it even on full cues). Chance is 0.10. Full record: `results/baseline_linear.json`.
+
+| Cue (direction) | r | `linear_clean` | `linear_degtrained` | Own modality |
+|---|---|---|---|---|
+| Image, full cue (img→aud) | 1.0 | 0.939 ± 0.005 [0.898] | 0.877 ± 0.010 [0.820] | 0.810 ± 0.011 |
+| Image patch | 0.5 | 0.300 ± 0.008 [0.275] | **0.516 ± 0.007** [0.476] | 0.232 ± 0.008 |
+| Image patch | 0.1 | 0.139 ± 0.020 [0.128] | **0.206 ± 0.004** [0.201] | 0.112 ± 0.006 |
+| Image occlusion | 0.5 | 0.108 ± 0.006 [0.104] | **0.311 ± 0.003** [0.284] | 0.104 ± 0.002 |
+| Image occlusion | 0.1 | 0.100 ± 0.000 [0.100] | 0.108 ± 0.001 [0.108] | 0.100 ± 0.000 |
+| Audio, full cue (aud→img) | 1.0 | 0.925 ± 0.014 [0.902] | 0.881 ± 0.006 [0.853] | 0.824 ± 0.009 |
+| Audio time mask | 0.5 | 0.413 ± 0.005 [0.359] | **0.673 ± 0.020** [0.644] | 0.343 ± 0.006 |
+| Audio time mask | 0.1 | 0.148 ± 0.020 [0.133] | **0.335 ± 0.009** [0.308] | 0.152 ± 0.004 |
+| Audio truncation | 0.5 | 0.611 ± 0.013 [0.565] | **0.811 ± 0.005** [0.771] | 0.570 ± 0.010 |
+| Audio truncation | 0.1 | 0.128 ± 0.020 [0.113] | **0.238 ± 0.019** [0.223] | 0.152 ± 0.016 |
+
+Training on degraded cues costs ~0.05 on full cues and gains 0.1–0.3 under degradation. A single
+contiguous occlusion is far harder than scattered patches at the same r. Reproduce with
+`uv run experiments/run_linear_baseline.py --seeds 0 1 2 --n 1000 --n-train-degraded 3000`
+(~2.5 h per seed on an RTX 4050 laptop on first run; cached re-encodes make reruns minutes).
+
 - [ ] InfoNCE dual encoder (proposal's standard baseline)
 - [ ] DEQ via `jaxopt.Broyden` (proposal's Alternative A)
 - [ ] Echo State Network (proposal's Alternative B)
