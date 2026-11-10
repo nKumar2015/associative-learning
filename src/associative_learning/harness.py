@@ -98,6 +98,9 @@ SANITY_COSINE = 0.99
 MEAN_IMAGE_N = 512
 MEAN_AUDIO_N = 256
 DEGRADATIONS = {"image": ("patch", "occlusion"), "audio": ("time", "truncation")}
+# Every implemented type. DEGRADATIONS stays the default so the linear-baseline
+# numbers in TASKS.md reproduce unchanged; pass this to include the newer types.
+ALL_DEGRADATIONS = {"image": degrade.IMAGE_KINDS, "audio": tuple(degrade.AUDIO_MASKS)}
 DEFAULT_N_TRAIN_DEGRADED = 3000
 TRAIN_RETAIN = (1.0, 0.75, 0.5, 0.25, 0.1)
 # Degraded-train subsample and masks use seed + offset. MNIST train and test
@@ -304,7 +307,7 @@ def encode_degraded_audio(
 
 
 def check_degradations(degradations: dict[str, tuple[str, ...]]) -> None:
-    known = {"image": degrade.IMAGE_MASKS, "audio": degrade.AUDIO_MASKS}
+    known = {"image": degrade.IMAGE_KINDS, "audio": degrade.AUDIO_MASKS}
     for modality, names in degradations.items():
         unknown = set(names) - set(known[modality])
         if unknown or not names:
@@ -432,6 +435,8 @@ def _degraded_sets(
     for r in retain_levels:
         for impute in degrade.IMPUTATIONS:
             for deg in degradations["image"]:
+                if deg in degrade.IMAGE_TRANSFORMS and impute != "none":
+                    continue  # transforms ignore the fill, so "mean" would duplicate "none"
                 image[(deg, float(r), impute)] = img_clean if r >= 1.0 else encode_degraded_images(
                     img_samples, deg, r, _image_fill(impute, mean_img), mask_seed,
                     _cache_path("image", deg, impute, r, len(img_keys), mask_seed, split),

@@ -11,8 +11,15 @@ mode sees identical masks, so curves compare like with like.
 * image `patch`: random 4x4 patches; a fixed per-sample patch ordering.
 * image `occlusion`: one square block over ~(1 - r) of the image, at a fixed
   per-sample relative position, so a smaller r gives a containing block.
+* image `pixel`: random individual pixels; a fixed per-sample pixel ordering.
+* image `noise`: not a mask. The image is mixed with a fixed per-sample
+  Gaussian noise image, sqrt(r) * x + sqrt(1 - r) * noise, so r is the
+  fraction of signal power kept. The fill is unused, and the same noise image
+  is reused at every r.
 * audio `time`: random 4-frame chunks of the real frames; a fixed ordering.
 * audio `truncation`: only the first r fraction of the real frames.
+* audio `freq`: one contiguous band of ~(1 - r) of the 128 mel bins, over the
+  real frames, at a fixed per-sample relative position (nested like occlusion).
 
 Audio masks never touch AST's padding frames. `keep` masks are boolean with
 True = retained.
@@ -76,21 +83,53 @@ def occlusion_mask(img: np.ndarray, r: float, seed: int, index: int) -> np.ndarr
     return keep
 
 
-IMAGE_MASKS = {"patch": patch_mask, "occlusion": occlusion_mask}
+def pixel_mask(img: np.ndarray, r: float, seed: int, index: int) -> np.ndarray:
+    """Keep mask hiding random individual pixels; retains round(r * H * W)."""
+    h, w = img.shape[:2]
+    order = _unit_order(h * w, seed, index)
+    keep = np.zeros(h * w, dtype=bool)
+    keep[order[: _n_keep(h * w, r)]] = True
+    return keep.reshape(h, w)
+
+
+def noise_image(img: np.ndarray, r: float, seed: int, index: int) -> np.ndarray:
+    """Mix a float image with fixed per-sample Gaussian noise at signal-power fraction r.
+
+    The noise matches the image's own mean and std, so r = 0 is pure noise with
+    the same brightness statistics and r = 1 returns the image unchanged.
+    """
+    if not 0.0 <= r <= 1.0:
+        raise ValueError(f"retained fraction must be in [0, 1], got {r}")
+    # Offset the stream so the noise is independent of the pixel / patch orderings.
+    z = np.random.default_rng([seed, index, 1]).standard_normal(img.shape)
+    noise = img.mean() + img.std() * z
+    return np.sqrt(r) * img + np.sqrt(1.0 - r) * noise
+
+
+IMAGE_MASKS = {"patch": patch_mask, "occlusion": occlusion_mask, "pixel": pixel_mask}
+# Degradations that transform the image instead of hiding pixels; they ignore the fill.
+IMAGE_TRANSFORMS = {"noise": noise_image}
+IMAGE_KINDS = (*IMAGE_MASKS, *IMAGE_TRANSFORMS)
 
 
 def degrade_images(
     imgs: list[np.ndarray], r: float, fill: np.ndarray | float, seed: int,
     indices: list[int] | None = None, kind: str = "patch",
 ) -> list[np.ndarray]:
-    """Mask each (28, 28) uint8 image with `IMAGE_MASKS[kind]` and fill hidden pixels."""
-    mask_fn = IMAGE_MASKS[kind]
+    """Degrade each (28, 28) uint8 image with `kind`.
+
+    Masks (`IMAGE_MASKS`) fill hidden pixels with `fill`; transforms
+    (`IMAGE_TRANSFORMS`) ignore it.
+    """
     indices = indices if indices is not None else list(range(len(imgs)))
     out = []
     for img, i in zip(imgs, indices, strict=True):
-        keep = mask_fn(img, r, seed, i)
-        filled = impute(img.astype(np.float32), keep, fill)
-        out.append(np.clip(np.rint(filled), 0, 255).astype(np.uint8))
+        x = img.astype(np.float32)
+        if kind in IMAGE_TRANSFORMS:
+            degraded = IMAGE_TRANSFORMS[kind](x, r, seed, i)
+        else:
+            degraded = impute(x, IMAGE_MASKS[kind](img, r, seed, i), fill)
+        out.append(np.clip(np.rint(degraded), 0, 255).astype(np.uint8))
     return out
 
 
@@ -121,7 +160,25 @@ def truncation_mask(
     return keep
 
 
-AUDIO_MASKS = {"time": time_mask, "truncation": truncation_mask}
+def freq_mask(
+    fbank: np.ndarray, n_real_frames: int, r: float, seed: int, index: int,
+) -> np.ndarray:
+    """Keep mask hiding one band of n_bins - round(r * n_bins) mel bins over the real frames.
+
+    The band starts at floor(u * (n_bins - width)) for a per-sample u in [0, 1),
+    so, as with `occlusion_mask`, the band at a smaller r contains the one at a
+    larger r. Padding frames are untouched.
+    """
+    n_bins = fbank.shape[1]
+    width = n_bins - _n_keep(n_bins, r)
+    u = np.random.default_rng([seed, index]).random()
+    lo = int(u * (n_bins - width))
+    keep = np.ones(fbank.shape, dtype=bool)
+    keep[:n_real_frames, lo : lo + width] = False
+    return keep
+
+
+AUDIO_MASKS = {"time": time_mask, "truncation": truncation_mask, "freq": freq_mask}
 
 
 def fbank_mask_transform(r: float, fill: np.ndarray | float, seed: int, kind: str = "time"):

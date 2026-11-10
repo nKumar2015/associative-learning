@@ -33,14 +33,15 @@ def _masks(kind: str, seed: int, index: int) -> dict[float, np.ndarray]:
 def _retained(kind: str, keep: np.ndarray) -> float:
     if kind in degrade.IMAGE_MASKS:
         return float(keep.mean())
-    return float(keep[:N_REAL, 0].mean())  # real frames only
+    return float(keep[:N_REAL].mean())  # real frames only; counts bins too, for `freq`
 
 
 ALL = (*degrade.IMAGE_MASKS, *degrade.AUDIO_MASKS)
 
 
-def test_all_four_degradations_are_registered():
-    assert set(ALL) == {"patch", "occlusion", "time", "truncation"}
+def test_all_degradations_are_registered():
+    assert set(ALL) == {"patch", "occlusion", "pixel", "time", "truncation", "freq"}
+    assert set(degrade.IMAGE_KINDS) == {"patch", "occlusion", "pixel", "noise"}
 
 
 @pytest.mark.parametrize("kind", ALL)
@@ -70,7 +71,7 @@ def test_same_seed_same_mask(kind):
             np.testing.assert_array_equal(a[r], b[r])
 
 
-@pytest.mark.parametrize("kind", ("patch", "occlusion", "time"))
+@pytest.mark.parametrize("kind", ("patch", "occlusion", "pixel", "time", "freq"))
 def test_random_masks_depend_on_seed(kind):
     differs = any(
         not np.array_equal(_masks(kind, 0, i)[0.5], _masks(kind, 1, i)[0.5])
