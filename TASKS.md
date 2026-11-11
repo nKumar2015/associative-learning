@@ -16,7 +16,7 @@ Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-o
 | Embedding pipeline (generate, verify, publish) | ✅ Done |
 | Decoder feasibility | ✅ Prototyped |
 | **The core (EqProp)** | 🟡 **Implemented (`eqprop.py`); degraded-cue scoring through the harness pending** |
-| Degradation harness | ✅ Done for 2 + 2 types (image patch / occlusion, audio time / truncation) |
+| Degradation harness | ✅ Done for 7 types (image patch / occlusion / pixel dropout / noise, audio time / truncation / frequency band); baselines scored on the original 4 only |
 | Baselines | 🟡 Linear + InfoNCE done (clean + degradation-trained); DEQ, ESN not started |
 | Evaluation + writeup | ⬜ Not started |
 
@@ -90,6 +90,8 @@ Without this, there is no way to test the project's goal.
 - [x] Metrics: target-modality retrieval accuracy vs retention, both directions — `centroid`
   (nearest train-class centroid) and `nn` (1-NN on the clean test gallery), plus a
   within-modality, no-map reference (`harness.score_within`)
+- [ ] Score linear + InfoNCE baselines on pixel dropout, noise, frequency band
+  (`harness.ALL_DEGRADATIONS`; the results tables cover only the default 4 types)
 
 New methods plug in through `harness.build_test_cues` + `harness.score`; see "How to score a
 new method" in `src/associative_learning/harness.py`.
@@ -171,9 +173,10 @@ variant trains in ~1 min per seed on an RTX 4050 laptop.
 | Audio truncation | 0.5 | 0.811 ± 0.005 [0.771] | 0.714 ± 0.012 [0.706] | **0.891 ± 0.004** [0.880] |
 | Audio truncation | 0.1 | 0.238 ± 0.019 [0.223] | 0.139 ± 0.022 [0.127] | 0.248 ± 0.024 [0.222] |
 
-`infonce_degtrained` beats `linear_degtrained` at every point: +0.07 to +0.13 at r = 0.5, smaller
-at r = 0.1, where both are near chance on occlusion. Unlike the linear map, it loses almost
-nothing on full cues (0.975 vs 0.877). **It is now the bar the core must beat.** Caveat for the
+Against `linear_degtrained`, `infonce_degtrained` wins clearly on full cues (0.975 vs 0.877,
+0.960 vs 0.881), at r = 0.5 (+0.07 to +0.13) and on audio time mask r = 0.1 (+0.07). At r = 0.1 it
+ties within noise on image occlusion and audio truncation (gaps smaller than one std) and is
+borderline on image patch (+0.03, std 0.021). **It is now the bar the core must beat.** Caveat for the
 writeup: part of the gain is the retrieval decode. It returns a soft average of clean train items,
 which pulls each prediction toward a class prototype, a clean-up step the ridge map lacks.
 `--decode ridge` isolates that effect (not yet run).
