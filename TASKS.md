@@ -141,7 +141,16 @@ contiguous occlusion is far harder than scattered patches at the same r. Reprodu
 `uv run experiments/run_linear_baseline.py --seeds 0 1 2 --n 1000 --n-train-degraded 3000`
 (~2.5 h per seed on an RTX 4050 laptop on first run; cached re-encodes make reruns minutes).
 
-- [ ] InfoNCE dual encoder (proposal's standard baseline)
+- [ ] InfoNCE dual encoder (proposal's standard baseline): implemented
+  (`baselines/infonce.py`, `experiments/run_infonce_baseline.py`), 3-seed results pending.
+  MLP heads 768 → 512 → 128, symmetric InfoNCE with learnable τ and **label-aware positives**
+  (every same-digit item in the batch counts as a match, since pairing is label-mediated).
+  Predictions reach the target's prepared space by **retrieval decode**: a softmax at τ over a
+  10k clean-train bank of the target modality, returning the weighted mean of the bank's prepared
+  vectors. Same two variants as linear (`infonce_clean`, `infonce_degtrained`), same cues and
+  metrics. Ablation flags: `--positives diag` (plain CLIP), `--decode ridge`. Run with
+  `XLA_PYTHON_CLIENT_PREALLOCATE=false uv run experiments/run_infonce_baseline.py --seeds 0 1 2`
+  (reuses the linear run's cached cues; writes `results/baseline_infoNCE.json`).
 - [ ] DEQ via `jaxopt.Broyden` (proposal's Alternative A)
 - [ ] Echo State Network (proposal's Alternative B)
 
