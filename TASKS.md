@@ -80,9 +80,9 @@ Without this, there is no way to test the project's goal.
 - Degradation functions (`degrade.py`), parameterised by *retained fraction*, masks nested
   across r and seeded per sample:
   - [x] images: patch masking, occlusion
-  - [ ] images: pixel dropout, noise
+  - [x] images: pixel dropout, noise
   - [x] audio: time-frame masking, truncation
-  - [ ] audio: frequency-band masking
+  - [x] audio: frequency-band masking
 - [x] Re-encode path: degrade **before** the frozen encoder (cached `.npz` can't express masking);
   degraded embeddings cached in `data/degraded/`, keyed by seed and checked by key on load
 - [x] Held-out protocol: unseen speakers **and** unseen images, with leakage assertions
