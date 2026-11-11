@@ -17,7 +17,7 @@ Full technical detail and debugging history: `TODO.md`. Proposal (frozen, read-o
 | Decoder feasibility | ✅ Prototyped |
 | **The core (EqProp)** | 🟡 **Implemented (`eqprop.py`); degraded-cue scoring through the harness pending** |
 | Degradation harness | ✅ Done for 2 + 2 types (image patch / occlusion, audio time / truncation) |
-| Baselines | 🟡 Linear done (clean-trained + degradation-trained); others not started |
+| Baselines | 🟡 Linear + InfoNCE done (clean + degradation-trained); DEQ, ESN not started |
 | Evaluation + writeup | ⬜ Not started |
 
 **Foundation is ready.** 100k verified embeddings (70k MNIST images, 30k AudioMNIST clips,
@@ -113,7 +113,7 @@ variance explained.
     only imputation (zero/silence or train-mean fill).
   - `linear_degtrained`: ridge map fitted on degraded, re-encoded TRAIN cues (3,000 per
     modality, every degradation type, r ∈ {1, 0.75, 0.5, 0.25, 0.1}, both fills) mapped to clean
-    label-matched targets. **This is the bar the core must beat.**
+    label-matched targets. Was the bar for the core; `infonce_degtrained` (below) is now higher.
 
 ### Linear baseline results
 
@@ -141,8 +141,8 @@ contiguous occlusion is far harder than scattered patches at the same r. Reprodu
 `uv run experiments/run_linear_baseline.py --seeds 0 1 2 --n 1000 --n-train-degraded 3000`
 (~2.5 h per seed on an RTX 4050 laptop on first run; cached re-encodes make reruns minutes).
 
-- [ ] InfoNCE dual encoder (proposal's standard baseline): implemented
-  (`baselines/infonce.py`, `experiments/run_infonce_baseline.py`), 3-seed results pending.
+- [x] **InfoNCE dual encoder** (proposal's standard baseline)
+  (`baselines/infonce.py`, `experiments/run_infonce_baseline.py`, `results/baseline_infoNCE.json`).
   MLP heads 768 → 512 → 128, symmetric InfoNCE with learnable τ and **label-aware positives**
   (every same-digit item in the batch counts as a match, since pairing is label-mediated).
   Predictions reach the target's prepared space by **retrieval decode**: a softmax at τ over a
@@ -151,6 +151,32 @@ contiguous occlusion is far harder than scattered patches at the same r. Reprodu
   metrics. Ablation flags: `--positives diag` (plain CLIP), `--decode ridge`. Run with
   `XLA_PYTHON_CLIENT_PREALLOCATE=false uv run experiments/run_infonce_baseline.py --seeds 0 1 2`
   (reuses the linear run's cached cues; writes `results/baseline_infoNCE.json`).
+
+### InfoNCE baseline results
+
+Same protocol, cues, seeds and format as the linear table (centroid, 1-NN in brackets, better
+fill). **Bold** = best of the three. Default settings (2,000 steps, batch 256, d = 128); each
+variant trains in ~1 min per seed on an RTX 4050 laptop.
+
+| Cue (direction) | r | `linear_degtrained` | `infonce_clean` | `infonce_degtrained` |
+|---|---|---|---|---|
+| Image, full cue (img→aud) | 1.0 | 0.877 ± 0.010 [0.820] | **0.983 ± 0.004** [0.957] | 0.975 ± 0.006 [0.969] |
+| Image patch | 0.5 | 0.516 ± 0.007 [0.476] | 0.330 ± 0.008 [0.316] | **0.632 ± 0.005** [0.613] |
+| Image patch | 0.1 | 0.206 ± 0.004 [0.201] | 0.122 ± 0.002 [0.112] | **0.236 ± 0.021** [0.229] |
+| Image occlusion | 0.5 | 0.311 ± 0.003 [0.284] | 0.136 ± 0.018 [0.130] | **0.381 ± 0.033** [0.355] |
+| Image occlusion | 0.1 | 0.108 ± 0.001 [0.108] | 0.100 ± 0.000 [0.100] | 0.110 ± 0.002 [0.110] |
+| Audio, full cue (aud→img) | 1.0 | 0.881 ± 0.006 [0.853] | **0.975 ± 0.006** [0.972] | 0.960 ± 0.012 [0.955] |
+| Audio time mask | 0.5 | 0.673 ± 0.020 [0.644] | 0.496 ± 0.023 [0.480] | **0.806 ± 0.003** [0.796] |
+| Audio time mask | 0.1 | 0.335 ± 0.009 [0.308] | 0.143 ± 0.014 [0.138] | **0.402 ± 0.016** [0.395] |
+| Audio truncation | 0.5 | 0.811 ± 0.005 [0.771] | 0.714 ± 0.012 [0.706] | **0.891 ± 0.004** [0.880] |
+| Audio truncation | 0.1 | 0.238 ± 0.019 [0.223] | 0.139 ± 0.022 [0.127] | 0.248 ± 0.024 [0.222] |
+
+`infonce_degtrained` beats `linear_degtrained` at every point: +0.07 to +0.13 at r = 0.5, smaller
+at r = 0.1, where both are near chance on occlusion. Unlike the linear map, it loses almost
+nothing on full cues (0.975 vs 0.877). **It is now the bar the core must beat.** Caveat for the
+writeup: part of the gain is the retrieval decode. It returns a soft average of clean train items,
+which pulls each prediction toward a class prototype, a clean-up step the ridge map lacks.
+`--decode ridge` isolates that effect (not yet run).
 - [ ] DEQ via `jaxopt.Broyden` (proposal's Alternative A)
 - [ ] Echo State Network (proposal's Alternative B)
 
