@@ -25,7 +25,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from associative_learning import config, degrade, harness, tracking
+from associative_learning import config, harness, tracking
 
 RESULT_NAME = "baseline_linear"
 METHODS = ("linear_clean", "linear_degtrained")
@@ -56,18 +56,14 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="label-stratified TRAIN subsample per modality for linear_degtrained")
     p.add_argument("--degradations", nargs="+",
                    default=[*harness.DEGRADATIONS["image"], *harness.DEGRADATIONS["audio"]],
-                   choices=[*degrade.IMAGE_MASKS, *degrade.AUDIO_MASKS],
+                   choices=harness.DEGRADATION_CHOICES,
                    help="degradations to run; needs at least one image and one audio type")
     p.add_argument("--skip-sanity", action="store_true",
                    help="skip the clean re-encode cosine check (faster reruns)")
+    p.add_argument("--result-name", default=RESULT_NAME,
+                   help="results/<name>.json (+ .csv/.png); use a new name for a non-default "
+                        "--degradations set so the committed default results are not overwritten")
     return p.parse_args(argv)
-
-
-def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
-    return {
-        "image": tuple(d for d in names if d in degrade.IMAGE_MASKS),
-        "audio": tuple(d for d in names if d in degrade.AUDIO_MASKS),
-    }
 
 
 def _write_csv(path: Path, rows: list[dict]) -> None:
@@ -167,7 +163,7 @@ def aggregate(rows: list[dict]) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    degradations = _split_degradations(args.degradations)
+    degradations = harness.split_degradations(args.degradations)
     harness.check_degradations(degradations)
     print("=" * 62)
     print("Linear map + imputation baselines")
@@ -213,11 +209,11 @@ def main(argv: list[str] | None = None) -> int:
         "aggregate": agg,
         "per_seed": per_seed,
     }
-    tracking.save_result(RESULT_NAME, payload)
+    tracking.save_result(args.result_name, payload)
 
     out = config.RESULTS_DIR
-    csv_path = out / f"{RESULT_NAME}.csv"
-    png_path = out / f"{RESULT_NAME}.png"
+    csv_path = out / f"{args.result_name}.csv"
+    png_path = out / f"{args.result_name}.png"
     _write_csv(csv_path, agg)
     seeds = ", ".join(str(s) for s in args.seeds)
     _plot(png_path, [r for r in agg if r["method"] != "within"],

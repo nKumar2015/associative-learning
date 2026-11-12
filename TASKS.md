@@ -90,8 +90,25 @@ Without this, there is no way to test the project's goal.
 - [x] Metrics: target-modality retrieval accuracy vs retention, both directions — `centroid`
   (nearest train-class centroid) and `nn` (1-NN on the clean test gallery), plus a
   within-modality, no-map reference (`harness.score_within`)
-- [ ] Score linear + InfoNCE baselines on pixel dropout, noise, frequency band
-  (`harness.ALL_DEGRADATIONS`; the results tables cover only the default 4 types)
+- [x] `--degradations` bug fixed: both runners rejected `noise` (choices were built from
+  `IMAGE_MASKS` only). Valid names now come from one place, `harness.DEGRADATION_CHOICES` /
+  `harness.split_degradations` (derived from `ALL_DEGRADATIONS`); guarded by `tests/test_runners.py`.
+  The default stays the original 4 types, so committed results and caches are unchanged.
+- [ ] Score linear + InfoNCE baselines on pixel dropout, noise, frequency band. The existing
+  baseline results were **degtrained and scored on the original 4 types only**. `*_degtrained`
+  always trains on exactly the `--degradations` set it is scored on (one dict feeds both
+  `build_test_cues` and `build_train_cues`), so the 7-type run retrains it on all 7. That
+  changes the original-4 numbers too, so it writes to new result files. Run linear first: it
+  encodes and caches every degraded cue (needs a GPU and `data/degraded/` space; ~2.5 h per seed for
+  4 types on an RTX 4050, so expect more for 7). InfoNCE then reuses the caches on the same machine:
+  ```bash
+  uv run experiments/run_linear_baseline.py --seeds 0 1 2 --n 1000 --n-train-degraded 3000 \
+      --degradations patch occlusion pixel noise time truncation freq --result-name baseline_linear_all7
+  XLA_PYTHON_CLIENT_PREALLOCATE=false uv run experiments/run_infonce_baseline.py \
+      --seeds 0 1 2 --n 1000 --n-train-degraded 3000 \
+      --degradations patch occlusion pixel noise time truncation freq \
+      --result-name baseline_infoNCE_all7 --linear-result baseline_linear_all7
+  ```
 
 New methods plug in through `harness.build_test_cues` + `harness.score`; see "How to score a
 new method" in `src/associative_learning/harness.py`.
@@ -119,7 +136,8 @@ variance explained.
 
 ### Linear baseline results
 
-Mean ± std over seeds 0, 1, 2; n = 1,000 test items per modality (unseen images, unseen
+Original 4 degradation types (`linear_degtrained` trained and scored on these only). Mean ± std
+over seeds 0, 1, 2; n = 1,000 test items per modality (unseen images, unseen
 speakers). Centroid metric, 1-NN in brackets, better of the two fills at each point. "Own
 modality" scores the degraded cue against its own modality's centroids with no map: a no-map
 reference, **not** an upper bound (the label-mediated ridge map acts as a supervised projection
@@ -156,7 +174,8 @@ contiguous occlusion is far harder than scattered patches at the same r. Reprodu
 
 ### InfoNCE baseline results
 
-Same protocol, cues, seeds and format as the linear table (centroid, 1-NN in brackets, better
+Same protocol, cues, seeds and format as the linear table: original 4 types, used for both
+degtrained training and scoring (centroid, 1-NN in brackets, better
 fill). **Bold** = best of the three. Default settings (2,000 steps, batch 256, d = 128); each
 variant trains in ~1 min per seed on an RTX 4050 laptop.
 

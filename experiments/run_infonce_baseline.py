@@ -33,13 +33,13 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from associative_learning import config, data, degrade, harness, tracking  # noqa: E402
+from associative_learning import config, data, harness, tracking  # noqa: E402
 from associative_learning.baselines import infonce  # noqa: E402
 from run_linear_baseline import _write_csv, aggregate  # noqa: E402  (same row format)
 
 RESULT_NAME = "baseline_infoNCE"
 METHODS = ("infonce_clean", "infonce_degtrained")
-REFERENCE = ("linear_degtrained", "baseline_linear.json")
+REFERENCE = ("linear_degtrained", "baseline_linear")  # method, default results file
 SERIES = {"infonce_clean": "#2a78d6", "infonce_degtrained": "#1baf7a"}
 REF_COLOR = "0.45"
 CUE_DIRECTION = {"image": "img2aud", "audio": "aud2img"}
@@ -61,9 +61,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="label-stratified TRAIN subsample per modality for infonce_degtrained")
     p.add_argument("--degradations", nargs="+",
                    default=[*harness.DEGRADATIONS["image"], *harness.DEGRADATIONS["audio"]],
-                   choices=[*degrade.IMAGE_MASKS, *degrade.AUDIO_MASKS])
+                   choices=harness.DEGRADATION_CHOICES)
     p.add_argument("--skip-sanity", action="store_true",
                    help="skip the clean re-encode cosine check (faster reruns)")
+    p.add_argument("--result-name", default=RESULT_NAME,
+                   help="results/<name>.json (+ .csv/.png); use a new name for a non-default "
+                        "--degradations set so the committed default results are not overwritten")
+    p.add_argument("--linear-result", default=REFERENCE[1],
+                   help="results/<name>.json whose linear_degtrained is overlaid on the plot; "
+                        "must come from a run with the same --degradations")
     # --- model / training ---------------------------------------------------
     p.add_argument("--dim", type=int, default=d.dim, help="shared embedding size")
     p.add_argument("--hidden", type=int, default=d.hidden, help="head hidden width; 0 = linear")
@@ -93,13 +99,6 @@ def _cfg(args: argparse.Namespace, seed: int) -> infonce.InfoNCEConfig:
     )
 
 
-def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
-    return {
-        "image": tuple(d for d in names if d in degrade.IMAGE_MASKS),
-        "audio": tuple(d for d in names if d in degrade.AUDIO_MASKS),
-    }
-
-
 def _best_fill(rows: list[dict], metric: str = "centroid") -> dict[tuple, dict]:
     """(method, degradation, direction, r) -> row with the better fill."""
     best: dict[tuple, dict] = {}
@@ -112,8 +111,8 @@ def _best_fill(rows: list[dict], metric: str = "centroid") -> dict[tuple, dict]:
     return best
 
 
-def _reference_rows() -> list[dict]:
-    path = config.RESULTS_DIR / REFERENCE[1]
+def _reference_rows(name: str) -> list[dict]:
+    path = config.RESULTS_DIR / f"{name}.json"
     if not path.exists():
         return []
     rows = json.loads(path.read_text()).get("aggregate", [])
@@ -121,11 +120,11 @@ def _reference_rows() -> list[dict]:
 
 
 def _plot(path: Path, agg: list[dict], degradations: dict[str, tuple[str, ...]],
-          floor: float, title: str) -> None:
+          floor: float, title: str, reference: str) -> None:
     """One panel per degradation, centroid metric, better fill at each point."""
     import matplotlib.pyplot as plt
 
-    best = _best_fill(agg + _reference_rows())
+    best = _best_fill(agg + _reference_rows(reference))
     panels = [(m, d) for m in ("image", "audio") for d in degradations[m]]
     fig, axes = plt.subplots(1, len(panels), figsize=(4.4 * len(panels), 4.2),
                              sharey=True, squeeze=False)
@@ -161,7 +160,7 @@ def _plot(path: Path, agg: list[dict], degradations: dict[str, tuple[str, ...]],
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    degradations = _split_degradations(args.degradations)
+    degradations = harness.split_degradations(args.degradations)
     harness.check_degradations(degradations)
     print("=" * 62)
     print("InfoNCE dual-encoder baselines")
@@ -240,15 +239,16 @@ def main(argv: list[str] | None = None) -> int:
         "aggregate": agg,
         "per_seed": per_seed,
     }
-    tracking.save_result(RESULT_NAME, payload, merge=False)
+    tracking.save_result(args.result_name, payload, merge=False)
 
     out = config.RESULTS_DIR
-    _write_csv(out / f"{RESULT_NAME}.csv", agg)
+    _write_csv(out / f"{args.result_name}.csv", agg)
     seeds = ", ".join(str(s) for s in args.seeds)
-    _plot(out / f"{RESULT_NAME}.png", agg, degradations, floor,
+    _plot(out / f"{args.result_name}.png", agg, degradations, floor,
           f"InfoNCE baselines vs linear_degtrained "
-          f"(n={payload['n_image']} per modality, seeds {seeds})")
-    print(f"  [write] {out / RESULT_NAME}.csv / .png")
+          f"(n={payload['n_image']} per modality, seeds {seeds})",
+          args.linear_result)
+    print(f"  [write] {out / args.result_name}.csv / .png")
     print("Done.")
     return 0
 

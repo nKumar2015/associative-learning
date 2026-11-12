@@ -101,6 +101,9 @@ DEGRADATIONS = {"image": ("patch", "occlusion"), "audio": ("time", "truncation")
 # Every implemented type. DEGRADATIONS stays the default so the linear-baseline
 # numbers in TASKS.md reproduce unchanged; pass this to include the newer types.
 ALL_DEGRADATIONS = {"image": degrade.IMAGE_KINDS, "audio": tuple(degrade.AUDIO_MASKS)}
+# Valid --degradations values for the runners, derived from ALL_DEGRADATIONS so
+# a new type in `degrade` is accepted everywhere without a second list to update.
+DEGRADATION_CHOICES = (*ALL_DEGRADATIONS["image"], *ALL_DEGRADATIONS["audio"])
 DEFAULT_N_TRAIN_DEGRADED = 3000
 TRAIN_RETAIN = (1.0, 0.75, 0.5, 0.25, 0.1)
 # Degraded-train subsample and masks use seed + offset. MNIST train and test
@@ -304,6 +307,18 @@ def encode_degraded_audio(
     )
     _save_cache(cache_path, emb, keys)
     return emb
+
+
+def split_degradations(names: list[str] | tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+    """Flat list of degradation names -> {"image": ..., "audio": ...}, order kept.
+
+    The same dict drives both the test cues and the degraded TRAIN cues, so a
+    `*_degtrained` method is always fitted on exactly the types it is scored on.
+    """
+    unknown = sorted(set(names) - set(DEGRADATION_CHOICES))
+    if unknown:
+        raise ValueError(f"unknown degradations {unknown}; choose from {DEGRADATION_CHOICES}")
+    return {m: tuple(d for d in names if d in kinds) for m, kinds in ALL_DEGRADATIONS.items()}
 
 
 def check_degradations(degradations: dict[str, tuple[str, ...]]) -> None:
