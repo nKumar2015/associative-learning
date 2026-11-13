@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import functools
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -107,7 +108,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                         "'none' = unconstrained, or a number")
     # --- output / tracking ------------------------------------------------------
     p.add_argument("--save-core", action="store_true",
-                   help="save each trained core to checkpoints/<out>_<method>_s<seed>.eqx")
+                   help="save each trained core to $CHECKPOINT_DIR (default checkpoints/)"
+                        "/<out>_<method>_s<seed>.eqx")
     p.add_argument("--out", default=RESULT_NAME,
                    help="result name: writes results/<out>.json / .csv / .png")
     p.add_argument("--group", default=None, help="wandb group (one experiment / sweep)")
@@ -197,10 +199,11 @@ class CoreMethod:
 # --------------------------------------------------------------------------
 def _maybe_save(core, args, method: str, seed: int) -> None:
     if args.save_core:
-        path = config.PROJECT_ROOT / "checkpoints" / f"{args.out}_{method}_s{seed}.eqx"
+        root = Path(os.getenv("CHECKPOINT_DIR", config.PROJECT_ROOT / "checkpoints"))
+        path = root / f"{args.out}_{method}_s{seed}.eqx"
         path.parent.mkdir(parents=True, exist_ok=True)
         eqx.tree_serialise_leaves(path, core)
-        print(f"    saved {path.relative_to(config.PROJECT_ROOT)}")
+        print(f"    saved {path}")
 
 
 def _as_embeddings(x: np.ndarray, y: np.ndarray) -> data.Embeddings:
