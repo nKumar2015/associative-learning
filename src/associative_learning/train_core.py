@@ -23,6 +23,15 @@ import optax
 from associative_learning import config, data, eqprop, prep, tracking
 
 
+def eig_floor(value: str, eta: float) -> float | None:
+    """Parse --eig-floor: 'auto', 'none' or a number."""
+    if value == "auto":
+        return eqprop.auto_eig_floor(eta)
+    if value == "none":
+        return None
+    return float(value)
+
+
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
     # group/tags/name are per-experiment, so they are CLI flags rather than
@@ -47,6 +56,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--tol", type=float, default=config.CORE_TOL)
     p.add_argument("--init-gain", type=float, default=config.CORE_INIT_GAIN)
     p.add_argument("--bptt-steps", type=int, default=40)
+    p.add_argument("--eig-floor", default="auto",
+                   help="lower bound on W's eigenvalues, enforced after every step: "
+                        "'auto' = eqprop.auto_eig_floor(eta) (keeps Euler stable), "
+                        "'none' = unconstrained, or a number")
     p.add_argument("--energy", choices=("tanh", "quadratic"), default="tanh")
     p.add_argument("--no-symmetric", action="store_true",
                    help="use plain one-sided nudging (ablation)")
@@ -124,6 +137,7 @@ def main() -> int:
         optimizer, algo=args.algo, symmetric=symmetric, beta=args.beta,
         bptt_steps=args.bptt_steps, mode=args.energy, max_iters=args.max_iters,
         tol=args.tol, eta=args.eta,
+        min_eig=eig_floor(args.eig_floor, args.eta) if args.algo == "eqprop" else None,
     )
 
     run_config = {
@@ -131,7 +145,9 @@ def main() -> int:
         "algo": args.algo, "symmetric": symmetric, "beta": args.beta,
         "eta": args.eta, "lr": args.lr, "weight_decay": args.weight_decay,
         "max_iters": args.max_iters, "tol": args.tol,
-        "init_gain": args.init_gain, "energy": args.energy, "bptt_steps": args.bptt_steps,
+        "init_gain": args.init_gain,
+        "eig_floor": eig_floor(args.eig_floor, args.eta) if args.algo == "eqprop" else None,
+        "energy": args.energy, "bptt_steps": args.bptt_steps,
         "state_dim": eqprop.N, "embedding_dim": config.EMBEDDING_DIM,
         "pooling": config.POOLING, "audio_mask_padding": config.AUDIO_MASK_PADDING,
         "prep": "mean-centre + l2 (train stats)",

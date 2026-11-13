@@ -304,25 +304,37 @@ def pair_grads(
     eta: float = config.CORE_ETA,
 ) -> SymmetricCore:
     """EqProp estimator for one pair — both directions summed (no autodiff)."""
-    total = None
-    for source, target, img in (
-        (x_img, x_aud, True),
-        (x_aud, x_img, False),
-    ):
-        img = jnp.asarray(img)
-        plus = nudged_fixed_point(core, source, target, img, beta, mode,
-                                  max_iters, tol, eta)
-        if symmetric:
-            minus = nudged_fixed_point(core, source, target, img, -beta, mode,
-                                       max_iters, tol, eta)
-            g = _eqprop_grads(plus.s, minus.s, beta, mode)
-        else:
-            s0, clamp, _, _ = direction(source, target, img)
-            free = relax(core, s0, clamp, beta=0.0, max_iters=max_iters,
-                         tol=tol, eta=eta, mode=mode)
-            g = _plain_grads(free.s, plus.s, beta, mode)
-        total = g if total is None else jax.tree.map(jnp.add, total, g)
-    return total
+    g_ia = direction_grads(core, x_img, x_aud, True, symmetric, beta, mode,
+                           max_iters, tol, eta)
+    g_ai = direction_grads(core, x_aud, x_img, False, symmetric, beta, mode,
+                           max_iters, tol, eta)
+    return jax.tree.map(jnp.add, g_ia, g_ai)
+
+
+def direction_grads(
+    core: SymmetricCore,
+    source: jax.Array,
+    target: jax.Array,
+    src_is_img: bool,
+    symmetric: bool = True,
+    beta: float = config.CORE_BETA,
+    mode: str = "tanh",
+    max_iters: int = config.CORE_MAX_ITERS,
+    tol: float = config.CORE_TOL,
+    eta: float = config.CORE_ETA,
+) -> SymmetricCore:
+    """EqProp estimator for one direction: clamp `source`, nudge toward `target`."""
+    img = jnp.asarray(src_is_img)
+    plus = nudged_fixed_point(core, source, target, img, beta, mode,
+                              max_iters, tol, eta)
+    if symmetric:
+        minus = nudged_fixed_point(core, source, target, img, -beta, mode,
+                                   max_iters, tol, eta)
+        return _eqprop_grads(plus.s, minus.s, beta, mode)
+    s0, clamp, _, _ = direction(source, target, img)
+    free = relax(core, s0, clamp, beta=0.0, max_iters=max_iters,
+                 tol=tol, eta=eta, mode=mode)
+    return _plain_grads(free.s, plus.s, beta, mode)
 
 
 # --------------------------------------------------------------------------
@@ -342,12 +354,39 @@ def make_eqprop_loss(
     pass, so no relaxation trajectory is stored. The VJP is defined at the
     batch level, with the per-example solves inside `vmap` (outside any
     differentiation), which avoids relying on vmap-through-custom_vjp support.
+
+    Each pair trains both directions (img->aud and aud->img). This is the
+    special case of `make_directional_eqprop_loss` with the same pairs in both.
+    """
+    directional = make_directional_eqprop_loss(mode, symmetric, beta, max_iters, tol, eta)
+
+    def batch_loss(core, x_img, x_aud):
+        return directional(core, x_img, x_aud, x_aud, x_img)
+
+    return batch_loss
+
+
+def make_directional_eqprop_loss(
+    mode: str = "tanh",
+    symmetric: bool = True,
+    beta: float = config.CORE_BETA,
+    max_iters: int = config.CORE_MAX_ITERS,
+    tol: float = config.CORE_TOL,
+    eta: float = config.CORE_ETA,
+):
+    """Build `(core, src_ia, tgt_ia, src_ai, tgt_ai) -> (mean_loss, info)`.
+
+    img->aud trains on the `(src_ia, tgt_ia)` pairs and aud->img on the
+    `(src_ai, tgt_ai)` pairs; the per-example loss is the sum of the two. Used
+    for degradation training, where a (degraded image, clean audio) pair must
+    train img->aud only: run aud->img it would teach the core to reconstruct
+    the degraded image. All four arrays share the batch size.
     """
 
-    def per_example(core, x_img, x_aud):
-        l_ia, i_ia = free_value(core, x_img, x_aud, jnp.asarray(True), mode,
+    def per_example(core, src_ia, tgt_ia, src_ai, tgt_ai):
+        l_ia, i_ia = free_value(core, src_ia, tgt_ia, jnp.asarray(True), mode,
                                 max_iters, tol, eta)
-        l_ai, i_ai = free_value(core, x_aud, x_img, jnp.asarray(False), mode,
+        l_ai, i_ai = free_value(core, src_ai, tgt_ai, jnp.asarray(False), mode,
                                 max_iters, tol, eta)
         info = FreeInfo(
             s_free=i_ia.s_free,  # one representative state for diagnostics
@@ -357,26 +396,31 @@ def make_eqprop_loss(
         )
         return l_ia + l_ai, info
 
-    def batch(core, x_img, x_aud):
-        per, info = jax.vmap(per_example, in_axes=(None, 0, 0))(core, x_img, x_aud)
+    def batch(core, *xs):
+        per, info = jax.vmap(per_example, in_axes=(None, 0, 0, 0, 0))(core, *xs)
         return jnp.mean(per), info
 
     @jax.custom_vjp
-    def batch_loss(core, x_img, x_aud):
-        return batch(core, x_img, x_aud)
+    def batch_loss(core, src_ia, tgt_ia, src_ai, tgt_ai):
+        return batch(core, src_ia, tgt_ia, src_ai, tgt_ai)
 
-    def fwd(core, x_img, x_aud):
-        value, info = batch(core, x_img, x_aud)
-        return (value, info), (core, x_img, x_aud)
+    def fwd(core, src_ia, tgt_ia, src_ai, tgt_ai):
+        value, info = batch(core, src_ia, tgt_ia, src_ai, tgt_ai)
+        return (value, info), (core, src_ia, tgt_ia, src_ai, tgt_ai)
+
+    def example_grads(core, src_ia, tgt_ia, src_ai, tgt_ai):
+        g_ia = direction_grads(core, src_ia, tgt_ia, True, symmetric, beta, mode,
+                               max_iters, tol, eta)
+        g_ai = direction_grads(core, src_ai, tgt_ai, False, symmetric, beta, mode,
+                               max_iters, tol, eta)
+        return jax.tree.map(jnp.add, g_ia, g_ai)
 
     def bwd(res, cotangent):
-        core, x_img, x_aud = res
+        core, *xs = res
         dloss, _dinfo = cotangent
-        per = jax.vmap(pair_grads, in_axes=(None, 0, 0, None, None, None, None, None, None))(
-            core, x_img, x_aud, symmetric, beta, mode, max_iters, tol, eta
-        )
+        per = jax.vmap(example_grads, in_axes=(None, 0, 0, 0, 0))(core, *xs)
         dcore = jax.tree.map(lambda x: jnp.mean(x, axis=0) * dloss, per)
-        return (dcore, None, None)
+        return (dcore, None, None, None, None)
 
     batch_loss.defvjp(fwd, bwd)
     return batch_loss
@@ -436,21 +480,36 @@ def make_train_step(
     max_iters: int = config.CORE_MAX_ITERS,
     tol: float = config.CORE_TOL,
     eta: float = config.CORE_ETA,
+    directional: bool = False,
+    min_eig: float | None = None,
 ):
-    """Jitted train step. `algo` is `eqprop` (custom VJP) or `bptt` (unrolled)."""
+    """Jitted train step. `algo` is `eqprop` (custom VJP) or `bptt` (unrolled).
+
+    `train_step(core, opt_state, x_img, x_aud)` trains both directions on each
+    pair. With `directional=True` (EqProp only) it is
+    `train_step(core, opt_state, src_ia, tgt_ia, src_ai, tgt_ai)`; see
+    `make_directional_eqprop_loss`. `min_eig` (e.g. `auto_eig_floor(eta)`)
+    projects `W`'s spectrum after every update; None leaves it unconstrained.
+    """
     if algo == "bptt":
+        if directional:
+            raise ValueError("directional training is implemented for algo='eqprop' only")
         batch_loss = make_bptt_loss(bptt_steps, mode, eta)
+    elif directional:
+        batch_loss = make_directional_eqprop_loss(mode, symmetric, beta, max_iters, tol, eta)
     else:
         batch_loss = make_eqprop_loss(mode, symmetric, beta, max_iters, tol, eta)
 
     @jax.jit
-    def train_step(core, opt_state, x_img, x_aud):
+    def train_step(core, opt_state, *batch):
         (loss, info), grads = jax.value_and_grad(batch_loss, has_aux=True)(
-            core, x_img, x_aud
+            core, *batch
         )
         updates, opt_state = optimizer.update(grads, opt_state, core)
-        core = eqx.apply_updates(core, updates)
-        return core.synced(), opt_state, loss, info
+        core = eqx.apply_updates(core, updates).synced()
+        if min_eig is not None:
+            core = clip_spectrum(core, min_eig)
+        return core, opt_state, loss, info
 
     return train_step, batch_loss
 
@@ -503,6 +562,35 @@ def diagnostics(
         "grad_signal": float(m[5]),
         "beta": float(beta),
     }
+
+
+EIG_FLOOR_SAFETY = 0.8
+
+
+def auto_eig_floor(eta: float = config.CORE_ETA) -> float:
+    """Most negative eigenvalue of `W` for which forward Euler stays stable.
+
+    The relaxation is gradient descent on `E`, whose Hessian is about
+    `I - diag(rho') W diag(rho')`, so its largest eigenvalue is about
+    `1 + |lambda_min(W)|`. Euler is stable for `eta * (1 + |lambda_min|) < 2`,
+    i.e. `lambda_min > -(2/eta - 1)`; the safety factor keeps a margin.
+    Without it, training drives `lambda_min` past the bound and the solves stop
+    converging (the EqProp gradient is then noise).
+    """
+    return -EIG_FLOOR_SAFETY * (2.0 / eta - 1.0)
+
+
+def clip_spectrum(core: SymmetricCore, min_eig: float) -> SymmetricCore:
+    """Project symmetric `W` so every eigenvalue is >= `min_eig` (jit-safe).
+
+    Only the negative end is constrained: large positive eigenvalues give
+    multiple attractors (the associative-memory regime) without making the
+    Euler step oscillate.
+    """
+    W = 0.5 * (core.W + core.W.T)
+    lam, V = jnp.linalg.eigh(W)
+    W = (V * jnp.maximum(lam, min_eig)) @ V.T
+    return SymmetricCore(W=0.5 * (W + W.T), b=core.b)
 
 
 def spectral_radius(core: SymmetricCore) -> float:

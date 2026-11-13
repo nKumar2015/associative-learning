@@ -179,6 +179,41 @@ class TestGradient:
         )
         assert cos > 0.999
 
+    def test_directional_loss_matches_autodiff(self):
+        # Distinct pairs per direction: img->aud on (xi, xa), aud->img on (ya, yi).
+        # The custom-VJP gradient must match autodiff of the matching unrolled loss,
+        # so a direction never trains on the other direction's pairs.
+        c = _core(jax.random.PRNGKey(11))
+        xi, xa = _batch(jax.random.PRNGKey(12), n=5)
+        yi, ya = _batch(jax.random.PRNGKey(13), n=5)
+        loss = ep.make_directional_eqprop_loss(beta=0.05, max_iters=4000, tol=1e-9)
+        g = jax.grad(lambda core: loss(core, xi, xa, ya, yi)[0])(c)
+        ref = jax.grad(
+            lambda core: jnp.mean(
+                jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xi, xa, True
+                )
+                + jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, ya, yi, False
+                )
+            )
+        )(c)
+        cos = float(
+            jnp.sum(g.W * ref.W)
+            / (jnp.linalg.norm(g.W) * jnp.linalg.norm(ref.W) + 1e-12)
+        )
+        assert cos > 0.999
+
+    def test_clean_loss_is_directional_special_case(self):
+        c = _core(jax.random.PRNGKey(14))
+        xi, xa = _batch(jax.random.PRNGKey(15), n=4)
+        clean = ep.make_eqprop_loss(beta=0.05)
+        direc = ep.make_directional_eqprop_loss(beta=0.05)
+        g1 = jax.grad(lambda core: clean(core, xi, xa)[0])(c)
+        g2 = jax.grad(lambda core: direc(core, xi, xa, xa, xi)[0])(c)
+        assert np.allclose(np.asarray(g1.W), np.asarray(g2.W), atol=1e-7)
+        assert np.allclose(np.asarray(g1.b), np.asarray(g2.b), atol=1e-7)
+
 
 class TestTrainStep:
     def test_pair_grads_descent_decreases_loss(self):
@@ -220,6 +255,33 @@ class TestTrainStep:
         assert all(np.isfinite(losses)) and losses[-1] < losses[0]
         assert np.allclose(np.asarray(core.W), np.asarray(core.W).T, atol=1e-6)
         assert np.all(np.isfinite(np.asarray(info.energy_free)))
+
+    def test_clip_spectrum_floors_only_negative_end(self):
+        c = _core(jax.random.PRNGKey(16), gain=3.0)
+        before = np.linalg.eigvalsh(np.asarray(c.W, np.float64))
+        assert before[0] < -1.0  # the test needs something to clip
+        clipped = ep.clip_spectrum(c, -1.0)
+        W = np.asarray(clipped.W, np.float64)
+        after = np.linalg.eigvalsh(W)
+        assert np.allclose(W, W.T, atol=1e-6)
+        assert after[0] >= -1.0 - 1e-5
+        # Eigenvalues above the floor are untouched.
+        assert np.allclose(after[before >= -1.0], before[before >= -1.0], atol=1e-5)
+
+    def test_auto_eig_floor_keeps_euler_stable(self):
+        for eta in (0.25, 0.5, 1.0):
+            assert eta * (1.0 - ep.auto_eig_floor(eta)) < 2.0
+
+    def test_train_step_with_floor_respects_it(self):
+        core = ep.init_core(jax.random.PRNGKey(0))
+        xi, xa = _batch(jax.random.PRNGKey(1), n=4, td=ep.D)
+        opt = optax.adam(3e-2)  # large steps, so the floor has work to do
+        floor = -0.5
+        train_step, _ = ep.make_train_step(opt, algo="eqprop", beta=0.1, min_eig=floor)
+        state = opt.init(core)
+        for _ in range(3):
+            core, state, _, _ = train_step(core, state, xi, xa)
+        assert np.linalg.eigvalsh(np.asarray(core.W, np.float64))[0] >= floor - 1e-4
 
     def test_bptt_fallback_runs(self):
         core = ep.init_core(jax.random.PRNGKey(0))
