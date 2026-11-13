@@ -56,8 +56,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="label-stratified TRAIN subsample per modality for linear_degtrained")
     p.add_argument("--degradations", nargs="+",
                    default=[*harness.DEGRADATIONS["image"], *harness.DEGRADATIONS["audio"]],
-                   choices=[*degrade.IMAGE_MASKS, *degrade.AUDIO_MASKS],
+                   choices=[*degrade.IMAGE_KINDS, *degrade.AUDIO_MASKS],
                    help="degradations to run; needs at least one image and one audio type")
+    p.add_argument("--out", default=RESULT_NAME,
+                   help="result name: writes results/<out>.json / .csv / .png")
     p.add_argument("--skip-sanity", action="store_true",
                    help="skip the clean re-encode cosine check (faster reruns)")
     return p.parse_args(argv)
@@ -65,7 +67,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
     return {
-        "image": tuple(d for d in names if d in degrade.IMAGE_MASKS),
+        "image": tuple(d for d in names if d in degrade.IMAGE_KINDS),
         "audio": tuple(d for d in names if d in degrade.AUDIO_MASKS),
     }
 
@@ -213,11 +215,11 @@ def main(argv: list[str] | None = None) -> int:
         "aggregate": agg,
         "per_seed": per_seed,
     }
-    tracking.save_result(RESULT_NAME, payload)
+    tracking.save_result(args.out, payload)
 
     out = config.RESULTS_DIR
-    csv_path = out / f"{RESULT_NAME}.csv"
-    png_path = out / f"{RESULT_NAME}.png"
+    csv_path = out / f"{args.out}.csv"
+    png_path = out / f"{args.out}.png"
     _write_csv(csv_path, agg)
     seeds = ", ".join(str(s) for s in args.seeds)
     _plot(png_path, [r for r in agg if r["method"] != "within"],

@@ -61,7 +61,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="label-stratified TRAIN subsample per modality for infonce_degtrained")
     p.add_argument("--degradations", nargs="+",
                    default=[*harness.DEGRADATIONS["image"], *harness.DEGRADATIONS["audio"]],
-                   choices=[*degrade.IMAGE_MASKS, *degrade.AUDIO_MASKS])
+                   choices=[*degrade.IMAGE_KINDS, *degrade.AUDIO_MASKS])
+    p.add_argument("--reference", default=REFERENCE[1],
+                   help="results/ file whose linear_degtrained curve the plot overlays")
+    p.add_argument("--out", default=RESULT_NAME,
+                   help="result name: writes results/<out>.json / .csv / .png")
     p.add_argument("--skip-sanity", action="store_true",
                    help="skip the clean re-encode cosine check (faster reruns)")
     # --- model / training ---------------------------------------------------
@@ -95,7 +99,7 @@ def _cfg(args: argparse.Namespace, seed: int) -> infonce.InfoNCEConfig:
 
 def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
     return {
-        "image": tuple(d for d in names if d in degrade.IMAGE_MASKS),
+        "image": tuple(d for d in names if d in degrade.IMAGE_KINDS),
         "audio": tuple(d for d in names if d in degrade.AUDIO_MASKS),
     }
 
@@ -112,8 +116,8 @@ def _best_fill(rows: list[dict], metric: str = "centroid") -> dict[tuple, dict]:
     return best
 
 
-def _reference_rows() -> list[dict]:
-    path = config.RESULTS_DIR / REFERENCE[1]
+def _reference_rows(name: str = REFERENCE[1]) -> list[dict]:
+    path = config.RESULTS_DIR / name
     if not path.exists():
         return []
     rows = json.loads(path.read_text()).get("aggregate", [])
@@ -121,11 +125,11 @@ def _reference_rows() -> list[dict]:
 
 
 def _plot(path: Path, agg: list[dict], degradations: dict[str, tuple[str, ...]],
-          floor: float, title: str) -> None:
+          floor: float, title: str, reference: str = REFERENCE[1]) -> None:
     """One panel per degradation, centroid metric, better fill at each point."""
     import matplotlib.pyplot as plt
 
-    best = _best_fill(agg + _reference_rows())
+    best = _best_fill(agg + _reference_rows(reference))
     panels = [(m, d) for m in ("image", "audio") for d in degradations[m]]
     fig, axes = plt.subplots(1, len(panels), figsize=(4.4 * len(panels), 4.2),
                              sharey=True, squeeze=False)
@@ -240,15 +244,15 @@ def main(argv: list[str] | None = None) -> int:
         "aggregate": agg,
         "per_seed": per_seed,
     }
-    tracking.save_result(RESULT_NAME, payload, merge=False)
+    tracking.save_result(args.out, payload, merge=False)
 
     out = config.RESULTS_DIR
-    _write_csv(out / f"{RESULT_NAME}.csv", agg)
+    _write_csv(out / f"{args.out}.csv", agg)
     seeds = ", ".join(str(s) for s in args.seeds)
-    _plot(out / f"{RESULT_NAME}.png", agg, degradations, floor,
+    _plot(out / f"{args.out}.png", agg, degradations, floor,
           f"InfoNCE baselines vs linear_degtrained "
-          f"(n={payload['n_image']} per modality, seeds {seeds})")
-    print(f"  [write] {out / RESULT_NAME}.csv / .png")
+          f"(n={payload['n_image']} per modality, seeds {seeds})", args.reference)
+    print(f"  [write] {out / args.out}.csv / .png")
     print("Done.")
     return 0
 
