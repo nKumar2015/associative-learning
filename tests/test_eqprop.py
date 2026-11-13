@@ -24,10 +24,11 @@ TD = 8
 TN = 2 * TD
 
 
-def _core(key, td=TD, gain=0.3):
+def _core(key, td=TD, gain=0.3, hidden=0):
     """Init a tail-resized SymmetricCore directly (module D/N stay 768)."""
-    w = jax.random.normal(key, (2 * td, 2 * td)) * (gain / jnp.sqrt(2 * td))
-    return ep.SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(2 * td))
+    n = 2 * td + hidden
+    w = jax.random.normal(key, (n, n)) * (gain / jnp.sqrt(n))
+    return ep.SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n))
 
 
 def _toy_pair(key, td=TD):
@@ -48,7 +49,7 @@ def _batch(key, n=16, td=TD, noise=0.1):
 
 
 def _unrolled_free_loss(core, x, y, src_is_img, steps=4000, eta=0.5):
-    s0, clamp, out_mask, tgt = ep.direction(x, y, jnp.asarray(src_is_img))
+    s0, clamp, out_mask, tgt = ep.core_direction(core, x, y, jnp.asarray(src_is_img))
     z = s0
 
     def body(z, _):
@@ -334,3 +335,55 @@ class TestPredict:
         p_aud2img = ep.predict(c, xa, src_is_img=False)
         assert p_img2aud.shape == (5, TD)
         assert p_aud2img.shape == (5, TD)
+
+
+class TestHidden:
+    """Free hidden units appended after the two modality blocks."""
+
+    def test_init_core_adds_hidden_units(self):
+        c = ep.init_core(jax.random.PRNGKey(0), n_hidden=64)
+        assert c.W.shape == (ep.N + 64, ep.N + 64)
+        assert c.b.shape == (ep.N + 64,)
+        assert ep.hidden_size(c, ep.D) == 64
+        assert np.allclose(np.asarray(c.W), np.asarray(c.W).T, atol=1e-6)
+
+    def test_direction_pads_hidden_as_free_and_untargeted(self):
+        x, y = _toy_pair(jax.random.PRNGKey(1))
+        s0, clamp, out_mask, tgt = ep.direction(x, y, jnp.asarray(True), n_hidden=5)
+        assert s0.shape == clamp.shape == out_mask.shape == tgt.shape == (TN + 5,)
+        assert not bool(clamp[TN:].any())
+        assert float(jnp.abs(out_mask[TN:]).sum()) == 0.0
+        assert float(jnp.abs(s0[TN:]).sum()) == 0.0
+        # The visible layout is unchanged by the padding.
+        ref = ep.direction(x, y, jnp.asarray(True))
+        for a, r in zip((s0, clamp, out_mask, tgt), ref, strict=True):
+            assert np.array_equal(np.asarray(a[:TN]), np.asarray(r))
+
+    def test_directional_loss_with_hidden_matches_autodiff(self):
+        # Hidden units must get the right EqProp gradient too: they are free in
+        # every phase, so their Hebbian terms come from the same two equilibria.
+        c = _core(jax.random.PRNGKey(21), hidden=6, gain=0.6)
+        xi, xa = _batch(jax.random.PRNGKey(22), n=5)
+        yi, ya = _batch(jax.random.PRNGKey(23), n=5)
+        loss = ep.make_directional_eqprop_loss(beta=0.05, max_iters=4000, tol=1e-9)
+        g = jax.grad(lambda core: loss(core, xi, xa, ya, yi)[0])(c)
+        ref = jax.grad(
+            lambda core: jnp.mean(
+                jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, xi, xa, True
+                )
+                + jax.vmap(_unrolled_free_loss, in_axes=(None, 0, 0, None))(
+                    core, ya, yi, False
+                )
+            )
+        )(c)
+        for blk in (np.s_[:TN, TN:], np.s_[:, :]):  # visible-hidden block, and all of W
+            gw, rw = g.W[blk], ref.W[blk]
+            cos = float(jnp.sum(gw * rw) / (jnp.linalg.norm(gw) * jnp.linalg.norm(rw) + 1e-12))
+            assert cos > 0.999, (blk, cos)
+
+    def test_predict_with_hidden_returns_target_block(self):
+        c = _core(jax.random.PRNGKey(24), hidden=7)
+        xi, xa = _batch(jax.random.PRNGKey(25), n=4)
+        assert ep.predict(c, xi, src_is_img=True).shape == (4, TD)
+        assert ep.predict(c, xa, src_is_img=False).shape == (4, TD)

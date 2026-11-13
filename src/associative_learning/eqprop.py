@@ -1,7 +1,8 @@
 """Symmetric recurrent core trained with Equilibrium Propagation.
 
 The core is a continuous Hopfield-like energy model over a joint 1536-d state
-`s = [image_rep | audio_rep]`, parameterised by a symmetric weight matrix `W`
+`s = [image_rep | audio_rep]` (plus optional free hidden units appended after
+the two blocks, `init_core(n_hidden=...)`), parameterised by a symmetric weight matrix `W`
 and bias `b`. It is trained to recover one modality from the other: clamp the
 source block, relax to a free-phase fixed point, nudge the target block toward
 the true target, and use the difference of the two fixed points as the gradient
@@ -84,17 +85,31 @@ def activation_grad(s: jax.Array, mode: str = "tanh") -> jax.Array:
     return 1.0 - jnp.tanh(s) ** 2
 
 
-def init_core(key: jax.Array, gain: float | None = None) -> SymmetricCore:
-    """Contractive symmetric init.
+def init_core(
+    key: jax.Array, gain: float | None = None, n_hidden: int = 0
+) -> SymmetricCore:
+    """Contractive symmetric init over `N + n_hidden` units.
 
-    `W ~ N(0, (gain/sqrt(N))^2)`, symmetrised, so the spectral radius is about
+    `W ~ N(0, (gain/sqrt(n))^2)`, symmetrised, so the spectral radius is about
     `2*gain` (0.3 => ~0.6) and relaxation is stable for `eta < 2`. The
     cross-modal blocks are kept nonzero so the free phase already predicts the
     unclamped modality rather than starting from an all-zero block.
+
+    `n_hidden` appends hidden units after the two modality blocks. They are
+    never clamped and never nudged, so they are free to saturate. Without them
+    the cue is clamped and the output is the only nonlinearity, and under MSE
+    the output stays small, i.e. in tanh's linear range: the core is then an
+    (affine) linear map.
     """
     gain = config.CORE_INIT_GAIN if gain is None else gain
-    w = jax.random.normal(key, (N, N)) * (gain / jnp.sqrt(N))
-    return SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(N))
+    n = N + n_hidden
+    w = jax.random.normal(key, (n, n)) * (gain / jnp.sqrt(n))
+    return SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n))
+
+
+def hidden_size(core: SymmetricCore, d: int) -> int:
+    """Number of hidden units in `core` for modality width `d` (static)."""
+    return core.b.shape[0] - 2 * d
 
 
 # --------------------------------------------------------------------------
@@ -179,14 +194,15 @@ def relax(
 # Direction setup
 # --------------------------------------------------------------------------
 def direction(
-    source: jax.Array, target: jax.Array, src_is_img: jax.Array
+    source: jax.Array, target: jax.Array, src_is_img: jax.Array, n_hidden: int = 0
 ) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Build (s0, clamp, out_mask, target_state) for one direction.
 
     `source`/`target` are (d,) prepared embeddings; the source block is clamped
     and the target block is the free output. The modality width `d` is inferred
     from the inputs (so the core can be exercised at a small test dimension);
-    all four returned arrays are (2d,).
+    all four returned arrays are (2d + n_hidden,). Hidden units start at zero,
+    are free, and carry no target.
     """
     source = jnp.asarray(source).reshape(-1)
     target = jnp.asarray(target).reshape(-1)
@@ -213,7 +229,26 @@ def direction(
         jnp.concatenate([source, target]),
         jnp.concatenate([target, source]),
     )
+    if n_hidden:
+        zeros = jnp.zeros(n_hidden, s0.dtype)
+        s0 = jnp.concatenate([s0, zeros])
+        clamp = jnp.concatenate([clamp, jnp.zeros(n_hidden, bool)])
+        out_mask = jnp.concatenate([out_mask, jnp.zeros(n_hidden, out_mask.dtype)])
+        tgt_state = jnp.concatenate([tgt_state, jnp.zeros(n_hidden, tgt_state.dtype)])
     return s0, clamp, out_mask, tgt_state
+
+
+def core_direction(
+    core: SymmetricCore, source: jax.Array, target: jax.Array, src_is_img: jax.Array
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
+    """`direction` sized to `core` (adds its hidden units, if any)."""
+    d = jnp.size(source)
+    return direction(source, target, src_is_img, hidden_size(core, d))
+
+
+def output_block(s: jax.Array, d: int, src_is_img: bool) -> jax.Array:
+    """The predicted modality's (d,) block of a state (python-bool direction)."""
+    return s[d:2 * d] if src_is_img else s[:d]
 
 
 class FreeInfo(NamedTuple):
@@ -236,7 +271,7 @@ def free_value(
     eta: float = config.CORE_ETA,
 ) -> tuple[jax.Array, FreeInfo]:
     """Free-phase reconstruction loss and diagnostics (no nudge)."""
-    s0, clamp, out_mask, tgt_state = direction(source, target, src_is_img)
+    s0, clamp, out_mask, tgt_state = core_direction(core, source, target, src_is_img)
     r = relax(core, s0, clamp, beta=0.0, max_iters=max_iters, tol=tol,
               eta=eta, mode=mode)
     residual = out_mask * (activation(r.s, mode) - tgt_state)
@@ -257,7 +292,7 @@ def nudged_fixed_point(
     tol: float = config.CORE_TOL,
     eta: float = config.CORE_ETA,
 ) -> SolveResult:
-    s0, clamp, out_mask, tgt_state = direction(source, target, src_is_img)
+    s0, clamp, out_mask, tgt_state = core_direction(core, source, target, src_is_img)
     return relax(core, s0, clamp, beta=beta, out_mask=out_mask, target=tgt_state,
                  max_iters=max_iters, tol=tol, eta=eta, mode=mode)
 
@@ -331,7 +366,7 @@ def direction_grads(
         minus = nudged_fixed_point(core, source, target, img, -beta, mode,
                                    max_iters, tol, eta)
         return _eqprop_grads(plus.s, minus.s, beta, mode)
-    s0, clamp, _, _ = direction(source, target, img)
+    s0, clamp, _, _ = core_direction(core, source, target, img)
     free = relax(core, s0, clamp, beta=0.0, max_iters=max_iters,
                  tol=tol, eta=eta, mode=mode)
     return _plain_grads(free.s, plus.s, beta, mode)
@@ -439,8 +474,8 @@ def make_bptt_loss(
     def per_example(core, x_img, x_aud):
         total = 0.0
         for source, target, img in ((x_img, x_aud, True), (x_aud, x_img, False)):
-            s0, clamp, out_mask, tgt_state = direction(
-                source, target, jnp.asarray(img))
+            s0, clamp, out_mask, tgt_state = core_direction(
+                core, source, target, jnp.asarray(img))
             W = 0.5 * (core.W + core.W.T)
 
             def body(s, _, s0=s0, clamp=clamp, W=W, b=core.b):
@@ -617,14 +652,13 @@ def predict(
     img = jnp.asarray(src_is_img)
 
     def one(src):
-        s0, clamp, _out_mask, _tgt = direction(src, jnp.zeros_like(src), img)
+        s0, clamp, _out_mask, _tgt = core_direction(core, src, jnp.zeros_like(src), img)
         r = relax(core, s0, clamp, beta=0.0, max_iters=max_iters, tol=tol,
                   eta=eta, mode=mode)
         # Return only the predicted modality's block (d,), so callers need not
         # know the joint layout. The free output is used as-is (activation is a
         # monotone map, so nearest-neighbour ranking is unchanged).
-        half = s0.shape[0] // 2
-        return r.s[half:] if src_is_img else r.s[:half]
+        return output_block(r.s, src.shape[-1], src_is_img)
 
     pred = jax.vmap(one)(x) if x.ndim == 2 else one(x)
     return np.asarray(pred)

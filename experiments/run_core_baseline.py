@@ -88,6 +88,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--max-iters", type=int, default=config.CORE_MAX_ITERS)
     p.add_argument("--tol", type=float, default=config.CORE_TOL)
     p.add_argument("--init-gain", type=float, default=config.CORE_INIT_GAIN)
+    p.add_argument("--hidden", type=int, default=0,
+                   help="free hidden units appended to the joint state (0 = none)")
     p.add_argument("--energy", choices=("tanh", "quadratic"), default="tanh")
     p.add_argument("--no-symmetric", action="store_true",
                    help="plain (one-sided) nudging instead of symmetric (ablation)")
@@ -120,7 +122,8 @@ def _core_cfg(args: argparse.Namespace) -> dict:
         "steps": args.steps, "batch": args.batch, "beta": args.beta, "eta": args.eta,
         "lr": args.lr, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
         "tol": args.tol, "init_gain": args.init_gain, "energy": args.energy,
-        "symmetric": not args.no_symmetric, "state_dim": eqprop.N,
+        "symmetric": not args.no_symmetric, "state_dim": eqprop.N + args.hidden,
+        "hidden": args.hidden,
         "eig_floor": eig_floor(args.eig_floor, args.eta), "scale": args.scale,
     }
 
@@ -149,12 +152,11 @@ class CoreMethod:
         @functools.partial(jax.jit, static_argnums=2)
         def run(core, x, src_is_img):
             def one(src):
-                s0, clamp, _, _ = eqprop.direction(src, jnp.zeros_like(src),
-                                                   jnp.asarray(src_is_img))
+                s0, clamp, _, _ = eqprop.core_direction(core, src, jnp.zeros_like(src),
+                                                        jnp.asarray(src_is_img))
                 r = eqprop.relax(core, s0, clamp, beta=0.0, max_iters=max_iters,
                                  tol=tol, eta=eta, mode=mode)
-                half = s0.shape[0] // 2
-                out = r.s[half:] if src_is_img else r.s[:half]
+                out = eqprop.output_block(r.s, src.shape[-1], src_is_img)
                 return eqprop.activation(out, mode), r.iters, r.diverged
             return jax.vmap(one)(x)
 
@@ -195,7 +197,8 @@ def _as_embeddings(x: np.ndarray, y: np.ndarray) -> data.Embeddings:
 
 def _train(next_batch, directional: bool, args, seed: int, tracker, tag: str):
     """AdamW on the EqProp gradient; `next_batch(rng)` yields the step's arrays."""
-    core = eqprop.init_core(jax.random.PRNGKey(seed), gain=args.init_gain)
+    core = eqprop.init_core(jax.random.PRNGKey(seed), gain=args.init_gain,
+                            n_hidden=args.hidden)
     opt = optax.adamw(learning_rate=args.lr, weight_decay=args.weight_decay)
     state = opt.init(core)
     train_step, _ = eqprop.make_train_step(
