@@ -39,6 +39,12 @@ HARDSIG_A = ["--methods", "core_degtrained", "--steps", "2000", "--diag-every", 
              "--hidden", "512", "--hidden-act", "hardsig", "--eta", "0.25",
              "--max-iters", "500", "--skip-sanity", "--save-core", *ALL7]
 
+# Config C: A with eta 0.15 (floor -8.5) and 4k steps.
+HARDSIG_C = [*HARDSIG_A, "--eta", "0.15", "--max-iters", "800", "--steps", "4000"]
+
+# Config D: C with a cosine learning-rate schedule (round 2's loss plateaued, noisy).
+HARDSIG_D = [*HARDSIG_C, "--lr-schedule", "cosine"]
+
 SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
     "smoke": [("core_modal_smoke", [*HARDSIG_A, "--seeds", "0", "--steps", "20",
                                     "--hidden", "64"])],
@@ -50,6 +56,22 @@ SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
         ("core_hsA_eta015", [*HARDSIG_A, "--seeds", "0", "--eta", "0.15", "--max-iters", "800"]),
         ("core_hsA_lr1e-3", [*HARDSIG_A, "--seeds", "0", "--lr", "1e-3"]),
         ("core_hsA_4k", [*HARDSIG_A, "--seeds", "0", "--steps", "4000"]),
+    ],
+    # Round 2: combine round 1's two winners (eta 0.15, 4k steps).
+    "hardsig2": [
+        *((f"core_hsC_s{s}", [*HARDSIG_C, "--seeds", str(s)]) for s in (0, 1, 2)),
+        ("core_hsC_h1024", [*HARDSIG_C, "--seeds", "0", "--hidden", "1024"]),
+        ("core_hsC_eta010", [*HARDSIG_C, "--seeds", "0", "--eta", "0.1", "--max-iters", "1200"]),
+        ("core_hsC_8k", [*HARDSIG_C, "--seeds", "0", "--steps", "8000"]),
+        ("core_hsC_beta02", [*HARDSIG_C, "--seeds", "0", "--beta", "0.2"]),
+    ],
+    # Round 3: learning-rate decay, batch size, and decay + the round-2 seed-0 winners.
+    "hardsig3": [
+        *((f"core_hsD_s{s}", [*HARDSIG_D, "--seeds", str(s)]) for s in (0, 1, 2)),
+        ("core_hsD_b512", [*HARDSIG_D, "--seeds", "0", "--batch", "512"]),
+        ("core_hsD_lr6e-4", [*HARDSIG_D, "--seeds", "0", "--lr", "6e-4"]),
+        ("core_hsD_h1024", [*HARDSIG_D, "--seeds", "0", "--hidden", "1024"]),
+        ("core_hsD_8k", [*HARDSIG_D, "--seeds", "0", "--steps", "8000"]),
     ],
 }
 

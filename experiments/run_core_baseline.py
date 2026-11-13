@@ -86,6 +86,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--beta", type=float, default=config.CORE_BETA)
     p.add_argument("--eta", type=float, default=config.CORE_ETA)
     p.add_argument("--lr", type=float, default=config.CORE_LR)
+    p.add_argument("--lr-schedule", choices=("constant", "cosine"), default="constant",
+                   help="cosine: linear warmup over 5%% of steps, then cosine decay to 0")
     p.add_argument("--weight-decay", type=float, default=config.CORE_WEIGHT_DECAY)
     p.add_argument("--max-iters", type=int, default=config.CORE_MAX_ITERS)
     p.add_argument("--tol", type=float, default=config.CORE_TOL)
@@ -127,7 +129,7 @@ def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
 def _core_cfg(args: argparse.Namespace) -> dict:
     return {
         "steps": args.steps, "batch": args.batch, "beta": args.beta, "eta": args.eta,
-        "lr": args.lr, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
+        "lr": args.lr, "lr_schedule": args.lr_schedule, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
         "tol": args.tol, "init_gain": args.init_gain, "energy": args.energy,
         "symmetric": not args.no_symmetric, "state_dim": eqprop.N + args.hidden,
         "hidden": args.hidden, "hidden_act": args.hidden_act,
@@ -215,7 +217,11 @@ def _train(next_batch, directional: bool, args, seed: int, tracker, tag: str):
     """AdamW on the EqProp gradient; `next_batch(rng)` yields the step's arrays."""
     core = eqprop.init_core(jax.random.PRNGKey(seed), gain=args.init_gain,
                             n_hidden=args.hidden, hidden_act=args.hidden_act)
-    opt = optax.adamw(learning_rate=args.lr, weight_decay=args.weight_decay)
+    lr = args.lr
+    if args.lr_schedule == "cosine":
+        lr = optax.warmup_cosine_decay_schedule(
+            0.0, args.lr, warmup_steps=max(1, args.steps // 20), decay_steps=args.steps)
+    opt = optax.adamw(learning_rate=lr, weight_decay=args.weight_decay)
     state = opt.init(core)
     train_step, _ = eqprop.make_train_step(
         opt, algo="eqprop", symmetric=not args.no_symmetric, beta=args.beta,
