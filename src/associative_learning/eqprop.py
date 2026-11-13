@@ -56,37 +56,82 @@ N = 2 * D                          # joint state, 1536
 # Parameters and energy
 # --------------------------------------------------------------------------
 class SymmetricCore(eqx.Module):
-    """Symmetric `W` (N, N) and bias `b` (N,) over the joint state."""
+    """Symmetric `W` (n, n) and bias `b` (n,) over the joint state.
+
+    The last `n_hidden` units are hidden (static, so it is part of the tree
+    structure). `hidden_act` is their activation: `hardsig` (`clip(s, 0, 1)`,
+    with the hidden state projected onto [0, 1] every step) or `tanh`. The
+    modality units always use the `mode` activation passed to each call.
+    """
 
     W: jax.Array
     b: jax.Array
+    n_hidden: int = eqx.field(static=True, default=0)
+    hidden_act: str = eqx.field(static=True, default="tanh")
+
+    def with_params(self, W: jax.Array, b: jax.Array) -> SymmetricCore:
+        """Same layout (hidden size and activation), new parameters."""
+        return SymmetricCore(W, b, self.n_hidden, self.hidden_act)
 
     def synced(self) -> SymmetricCore:
         """Return a copy with an exactly symmetric `W` (0.5 (W + Wᵀ))."""
-        return SymmetricCore(0.5 * (self.W + self.W.T), self.b)
+        return self.with_params(0.5 * (self.W + self.W.T), self.b)
+
+    def act(self, s: jax.Array, mode: str = "tanh") -> jax.Array:
+        """Per-unit activation: `mode` on modality units, `hidden_act` on hidden."""
+        return _per_unit(s, self.n_hidden, lambda v: activation(v, mode),
+                         lambda h: activation(h, self.hidden_act))
+
+    def act_grad(self, s: jax.Array, mode: str = "tanh") -> jax.Array:
+        return _per_unit(s, self.n_hidden, lambda v: activation_grad(v, mode),
+                         lambda h: activation_grad(h, self.hidden_act))
+
+    def project(self, s: jax.Array) -> jax.Array:
+        """Keep hard-sigmoid hidden states in [0, 1] (projected dynamics).
+
+        Without the projection a unit pushed below 0 has zero slope there and
+        decays towards 0 without ever crossing back: it would be dead.
+        """
+        if self.n_hidden == 0 or self.hidden_act != "hardsig":
+            return s
+        return _per_unit(s, self.n_hidden, lambda v: v, lambda h: jnp.clip(h, 0.0, 1.0))
 
     def energy(self, s: jax.Array, mode: str = "tanh") -> jax.Array:
-        """Scalar energy. `mode` selects the activation (tanh|quadratic)."""
-        a = activation(s, mode)
+        """Scalar energy. `mode` selects the modality activation (tanh|quadratic)."""
+        a = self.act(s, mode)
         W = 0.5 * (self.W + self.W.T)
         return 0.5 * jnp.sum(s * s) - 0.5 * (a @ W @ a) - self.b @ a
 
 
+def _per_unit(s: jax.Array, n_hidden: int, visible, hidden) -> jax.Array:
+    if n_hidden == 0:
+        return visible(s)
+    return jnp.concatenate([visible(s[:-n_hidden]), hidden(s[-n_hidden:])])
+
+
 def activation(s: jax.Array, mode: str = "tanh") -> jax.Array:
-    """Bounded activation. `quadratic` (identity) is the linear ablation."""
+    """Activation. `quadratic` (identity) is the linear ablation; `hardsig` is
+    `clip(s, 0, 1)` — kinked at 0, so nonlinear at any input scale (tanh is
+    ~linear for the small values this core sees)."""
     if mode == "quadratic":
         return s
+    if mode == "hardsig":
+        return jnp.clip(s, 0.0, 1.0)
     return jnp.tanh(s)
 
 
 def activation_grad(s: jax.Array, mode: str = "tanh") -> jax.Array:
     if mode == "quadratic":
         return jnp.ones_like(s)
+    if mode == "hardsig":
+        # Closed interval: a unit sitting at 0 (after projection) can switch on.
+        return ((s >= 0.0) & (s <= 1.0)).astype(s.dtype)
     return 1.0 - jnp.tanh(s) ** 2
 
 
 def init_core(
-    key: jax.Array, gain: float | None = None, n_hidden: int = 0
+    key: jax.Array, gain: float | None = None, n_hidden: int = 0,
+    hidden_act: str = "hardsig",
 ) -> SymmetricCore:
     """Contractive symmetric init over `N + n_hidden` units.
 
@@ -99,17 +144,22 @@ def init_core(
     never clamped and never nudged, so they are free to saturate. Without them
     the cue is clamped and the output is the only nonlinearity, and under MSE
     the output stays small, i.e. in tanh's linear range: the core is then an
-    (affine) linear map.
+    (affine) linear map. Tanh hidden units stay in that range too (measured:
+    |a| <= 0.03), hence the `hardsig` default.
     """
     gain = config.CORE_INIT_GAIN if gain is None else gain
     n = N + n_hidden
     w = jax.random.normal(key, (n, n)) * (gain / jnp.sqrt(n))
-    return SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n))
+    return SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n), n_hidden=n_hidden,
+                         hidden_act=hidden_act if n_hidden else "tanh")
 
 
 def hidden_size(core: SymmetricCore, d: int) -> int:
-    """Number of hidden units in `core` for modality width `d` (static)."""
-    return core.b.shape[0] - 2 * d
+    """Number of hidden units in `core` (static); checked against `d`."""
+    if core.b.shape[0] != 2 * d + core.n_hidden:
+        raise ValueError(f"core has {core.b.shape[0]} units, expected 2*{d} + "
+                         f"{core.n_hidden} hidden")
+    return core.n_hidden
 
 
 # --------------------------------------------------------------------------
@@ -141,9 +191,9 @@ def euler_step(
     out_mask = jnp.zeros_like(s) if out_mask is None else out_mask
     target = jnp.zeros_like(s) if target is None else target
     beta = jnp.asarray(beta, s.dtype)
-    a = activation(s, mode)
+    a = core.act(s, mode)
     force = W @ a + core.b - beta * out_mask * (a - target)
-    s = s + eta * (-s + activation_grad(s, mode) * force)
+    s = core.project(s + eta * (-s + core.act_grad(s, mode) * force))
     return jnp.where(clamp, clamp_value, s)
 
 
@@ -274,7 +324,7 @@ def free_value(
     s0, clamp, out_mask, tgt_state = core_direction(core, source, target, src_is_img)
     r = relax(core, s0, clamp, beta=0.0, max_iters=max_iters, tol=tol,
               eta=eta, mode=mode)
-    residual = out_mask * (activation(r.s, mode) - tgt_state)
+    residual = out_mask * (core.act(r.s, mode) - tgt_state)
     loss = 0.5 * jnp.sum(residual ** 2)
     info = FreeInfo(r.s, r.iters.astype(jnp.float32), r.energy,
                     r.diverged.astype(jnp.float32))
@@ -298,7 +348,7 @@ def nudged_fixed_point(
 
 
 def _eqprop_grads(
-    s_plus: jax.Array, s_minus: jax.Array, beta: float, mode: str
+    core: SymmetricCore, s_plus: jax.Array, s_minus: jax.Array, beta: float, mode: str
 ) -> SymmetricCore:
     """Symmetric central-difference estimator for `(W, b)`.
 
@@ -308,13 +358,13 @@ def _eqprop_grads(
     carry an extra factor of 2 — hence the `1/(4 beta)`. Verified against
     autodiff, which is what fixes the constants and sign here.
     """
-    a_p, a_m = activation(s_plus, mode), activation(s_minus, mode)
+    a_p, a_m = core.act(s_plus, mode), core.act(s_minus, mode)
     dW = (a_m[:, None] * a_m[None, :] - a_p[:, None] * a_p[None, :]) / (4.0 * beta)
-    return SymmetricCore(W=0.5 * (dW + dW.T), b=(a_m - a_p) / (2.0 * beta))
+    return core.with_params(0.5 * (dW + dW.T), (a_m - a_p) / (2.0 * beta))
 
 
 def _plain_grads(
-    s_free: jax.Array, s_plus: jax.Array, beta: float, mode: str
+    core: SymmetricCore, s_free: jax.Array, s_plus: jax.Array, beta: float, mode: str
 ) -> SymmetricCore:
     """One-sided (plain) nudge estimator, for the symmetric-vs-plain ablation.
 
@@ -322,9 +372,9 @@ def _plain_grads(
     (1/beta)[dE/dtheta(s_+) - dE/dtheta(s_0)]`, again with the 0.5 from the
     quadratic energy — hence `1/(2 beta)`.
     """
-    a_f, a_p = activation(s_free, mode), activation(s_plus, mode)
+    a_f, a_p = core.act(s_free, mode), core.act(s_plus, mode)
     dW = (a_f[:, None] * a_f[None, :] - a_p[:, None] * a_p[None, :]) / (2.0 * beta)
-    return SymmetricCore(W=0.5 * (dW + dW.T), b=(a_f - a_p) / beta)
+    return core.with_params(0.5 * (dW + dW.T), (a_f - a_p) / beta)
 
 
 def pair_grads(
@@ -365,11 +415,11 @@ def direction_grads(
     if symmetric:
         minus = nudged_fixed_point(core, source, target, img, -beta, mode,
                                    max_iters, tol, eta)
-        return _eqprop_grads(plus.s, minus.s, beta, mode)
+        return _eqprop_grads(core, plus.s, minus.s, beta, mode)
     s0, clamp, _, _ = core_direction(core, source, target, img)
     free = relax(core, s0, clamp, beta=0.0, max_iters=max_iters,
                  tol=tol, eta=eta, mode=mode)
-    return _plain_grads(free.s, plus.s, beta, mode)
+    return _plain_grads(core, free.s, plus.s, beta, mode)
 
 
 # --------------------------------------------------------------------------
@@ -476,15 +526,11 @@ def make_bptt_loss(
         for source, target, img in ((x_img, x_aud, True), (x_aud, x_img, False)):
             s0, clamp, out_mask, tgt_state = core_direction(
                 core, source, target, jnp.asarray(img))
-            W = 0.5 * (core.W + core.W.T)
-
-            def body(s, _, s0=s0, clamp=clamp, W=W, b=core.b):
-                a = activation(s, mode)
-                s = s + eta * (-s + activation_grad(s, mode) * (W @ a + b))
-                return jnp.where(clamp, s0, s), None
+            def body(s, _, s0=s0, clamp=clamp):
+                return euler_step(core, s, clamp, s0, eta, mode=mode), None
 
             s, _ = jax.lax.scan(body, s0, None, length=steps)
-            residual = out_mask * (activation(s, mode) - tgt_state)
+            residual = out_mask * (core.act(s, mode) - tgt_state)
             total = total + 0.5 * jnp.sum(residual ** 2)
         info = FreeInfo(
             s_free=s,
@@ -625,7 +671,7 @@ def clip_spectrum(core: SymmetricCore, min_eig: float) -> SymmetricCore:
     W = 0.5 * (core.W + core.W.T)
     lam, V = jnp.linalg.eigh(W)
     W = (V * jnp.maximum(lam, min_eig)) @ V.T
-    return SymmetricCore(W=0.5 * (W + W.T), b=core.b)
+    return core.with_params(0.5 * (W + W.T), core.b)
 
 
 def spectral_radius(core: SymmetricCore) -> float:

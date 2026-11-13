@@ -24,11 +24,12 @@ TD = 8
 TN = 2 * TD
 
 
-def _core(key, td=TD, gain=0.3, hidden=0):
+def _core(key, td=TD, gain=0.3, hidden=0, hidden_act="tanh"):
     """Init a tail-resized SymmetricCore directly (module D/N stay 768)."""
     n = 2 * td + hidden
     w = jax.random.normal(key, (n, n)) * (gain / jnp.sqrt(n))
-    return ep.SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n))
+    return ep.SymmetricCore(W=0.5 * (w + w.T), b=jnp.zeros(n), n_hidden=hidden,
+                            hidden_act=hidden_act)
 
 
 def _toy_pair(key, td=TD):
@@ -53,13 +54,16 @@ def _unrolled_free_loss(core, x, y, src_is_img, steps=4000, eta=0.5):
     z = s0
 
     def body(z, _):
-        a = jnp.tanh(z)
-        W = 0.5 * (core.W + core.W.T)
-        z = z + eta * (-z + (1 - a**2) * (W @ a + core.b))
+        if core.n_hidden == 0:  # written out independently of euler_step
+            a = jnp.tanh(z)
+            W = 0.5 * (core.W + core.W.T)
+            z = z + eta * (-z + (1 - a**2) * (W @ a + core.b))
+        else:
+            z = ep.euler_step(core, z, clamp, s0, eta)
         return jnp.where(clamp, s0, z), None
 
     z, _ = jax.lax.scan(body, z, None, length=steps)
-    return 0.5 * jnp.sum((out_mask * (jnp.tanh(z) - tgt)) ** 2)
+    return 0.5 * jnp.sum((out_mask * (core.act(z) - tgt)) ** 2)
 
 
 def _pair_grads_manual(core, xi, xa, **kw):
@@ -122,7 +126,7 @@ class TestGradient:
         beta = 0.05
         plus = ep.nudged_fixed_point(c, x, y, jnp.asarray(src_is_img), beta)
         minus = ep.nudged_fixed_point(c, x, y, jnp.asarray(src_is_img), -beta)
-        g = ep._eqprop_grads(plus.s, minus.s, beta, "tanh")
+        g = ep._eqprop_grads(c, plus.s, minus.s, beta, "tanh")
         ref = jax.grad(_unrolled_free_loss)(
             c, x, y, src_is_img
         )
@@ -148,10 +152,10 @@ class TestGradient:
         for beta in (0.2, 0.1, 0.05):
             plus = ep.nudged_fixed_point(c, x, y, jnp.asarray(True), beta)
             minus = ep.nudged_fixed_point(c, x, y, jnp.asarray(True), -beta)
-            sym[beta] = err(ep._eqprop_grads(plus.s, minus.s, beta, "tanh"))
+            sym[beta] = err(ep._eqprop_grads(c, plus.s, minus.s, beta, "tanh"))
             s0, clamp, _, _ = ep.direction(x, y, jnp.asarray(True))
             free = ep.relax(c, s0, clamp, max_iters=4000, tol=1e-12)
-            plain[beta] = err(ep._plain_grads(free.s, plus.s, beta, "tanh"))
+            plain[beta] = err(ep._plain_grads(c, free.s, plus.s, beta, "tanh"))
 
         # Halving beta shrinks the symmetric error ~4x, the plain error ~2x.
         assert sym[0.1] / sym[0.05] > 2.5
@@ -359,10 +363,15 @@ class TestHidden:
         for a, r in zip((s0, clamp, out_mask, tgt), ref, strict=True):
             assert np.array_equal(np.asarray(a[:TN]), np.asarray(r))
 
-    def test_directional_loss_with_hidden_matches_autodiff(self):
+    @pytest.mark.parametrize("hidden_act", ["tanh", "hardsig"])
+    def test_directional_loss_with_hidden_matches_autodiff(self, hidden_act):
         # Hidden units must get the right EqProp gradient too: they are free in
         # every phase, so their Hebbian terms come from the same two equilibria.
-        c = _core(jax.random.PRNGKey(21), hidden=6, gain=0.6)
+        # For hardsig the dynamics are projected onto [0, 1]; the estimator
+        # still holds because the active set is the same at both equilibria.
+        c = _core(jax.random.PRNGKey(21), hidden=6, gain=0.6, hidden_act=hidden_act)
+        if hidden_act == "hardsig":  # bias half the units on so both regimes occur
+            c = c.with_params(c.W, c.b.at[TN:].set(jnp.array([.3, -.3, .3, -.3, .3, .3])))
         xi, xa = _batch(jax.random.PRNGKey(22), n=5)
         yi, ya = _batch(jax.random.PRNGKey(23), n=5)
         loss = ep.make_directional_eqprop_loss(beta=0.05, max_iters=4000, tol=1e-9)
@@ -381,6 +390,27 @@ class TestHidden:
             gw, rw = g.W[blk], ref.W[blk]
             cos = float(jnp.sum(gw * rw) / (jnp.linalg.norm(gw) * jnp.linalg.norm(rw) + 1e-12))
             assert cos > 0.999, (blk, cos)
+
+    def test_hardsig_hidden_state_stays_in_unit_box(self):
+        c = _core(jax.random.PRNGKey(26), hidden=10, gain=3.0, hidden_act="hardsig")
+        x, y = _toy_pair(jax.random.PRNGKey(27))
+        s0, clamp, _, _ = ep.core_direction(c, x, y, jnp.asarray(True))
+        r = ep.relax(c, s0, clamp, max_iters=300)
+        h = np.asarray(r.s[TN:])
+        assert h.min() >= 0.0 and h.max() <= 1.0
+
+    def test_hardsig_is_nonlinear_at_small_scale(self):
+        # The point of hardsig: at the core's input scale (~0.04 per element)
+        # tanh is ~linear but a kinked activation is not.
+        s = jnp.linspace(-0.05, 0.05, 11)
+        lin = lambda f: float(jnp.max(jnp.abs(f(s) - s)))  # noqa: E731
+        assert lin(jnp.tanh) < 1e-4
+        assert lin(lambda v: ep.activation(v, "hardsig")) > 0.04
+
+    def test_init_core_hidden_defaults_to_hardsig(self):
+        c = ep.init_core(jax.random.PRNGKey(0), n_hidden=4)
+        assert c.hidden_act == "hardsig" and c.n_hidden == 4
+        assert ep.init_core(jax.random.PRNGKey(0)).hidden_act == "tanh"
 
     def test_predict_with_hidden_returns_target_block(self):
         c = _core(jax.random.PRNGKey(24), hidden=7)

@@ -42,6 +42,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+import equinox as eqx  # noqa: E402
 import jax  # noqa: E402
 import jax.numpy as jnp  # noqa: E402
 import optax  # noqa: E402
@@ -90,6 +91,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--init-gain", type=float, default=config.CORE_INIT_GAIN)
     p.add_argument("--hidden", type=int, default=0,
                    help="free hidden units appended to the joint state (0 = none)")
+    p.add_argument("--hidden-act", choices=("hardsig", "tanh"), default="hardsig",
+                   help="hidden-unit activation (tanh stays ~linear at this scale)")
     p.add_argument("--energy", choices=("tanh", "quadratic"), default="tanh")
     p.add_argument("--no-symmetric", action="store_true",
                    help="plain (one-sided) nudging instead of symmetric (ablation)")
@@ -103,6 +106,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                         "'auto' = eqprop.auto_eig_floor(eta) (keeps Euler stable), "
                         "'none' = unconstrained, or a number")
     # --- output / tracking ------------------------------------------------------
+    p.add_argument("--save-core", action="store_true",
+                   help="save each trained core to checkpoints/<out>_<method>_s<seed>.eqx")
     p.add_argument("--out", default=RESULT_NAME,
                    help="result name: writes results/<out>.json / .csv / .png")
     p.add_argument("--group", default=None, help="wandb group (one experiment / sweep)")
@@ -123,7 +128,7 @@ def _core_cfg(args: argparse.Namespace) -> dict:
         "lr": args.lr, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
         "tol": args.tol, "init_gain": args.init_gain, "energy": args.energy,
         "symmetric": not args.no_symmetric, "state_dim": eqprop.N + args.hidden,
-        "hidden": args.hidden,
+        "hidden": args.hidden, "hidden_act": args.hidden_act,
         "eig_floor": eig_floor(args.eig_floor, args.eta), "scale": args.scale,
     }
 
@@ -190,6 +195,14 @@ class CoreMethod:
 # --------------------------------------------------------------------------
 # Training
 # --------------------------------------------------------------------------
+def _maybe_save(core, args, method: str, seed: int) -> None:
+    if args.save_core:
+        path = config.PROJECT_ROOT / "checkpoints" / f"{args.out}_{method}_s{seed}.eqx"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        eqx.tree_serialise_leaves(path, core)
+        print(f"    saved {path.relative_to(config.PROJECT_ROOT)}")
+
+
 def _as_embeddings(x: np.ndarray, y: np.ndarray) -> data.Embeddings:
     return data.Embeddings(embeddings=x, label=np.asarray(y, dtype=np.int32),
                            key=np.arange(len(y)))
@@ -198,7 +211,7 @@ def _as_embeddings(x: np.ndarray, y: np.ndarray) -> data.Embeddings:
 def _train(next_batch, directional: bool, args, seed: int, tracker, tag: str):
     """AdamW on the EqProp gradient; `next_batch(rng)` yields the step's arrays."""
     core = eqprop.init_core(jax.random.PRNGKey(seed), gain=args.init_gain,
-                            n_hidden=args.hidden)
+                            n_hidden=args.hidden, hidden_act=args.hidden_act)
     opt = optax.adamw(learning_rate=args.lr, weight_decay=args.weight_decay)
     state = opt.init(core)
     train_step, _ = eqprop.make_train_step(
@@ -347,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
                                                         tracker)
                 fit_seconds["core_clean"] = time.perf_counter() - t0
                 methods["core_clean"] = CoreMethod(core, means, args)
+                _maybe_save(core, args, "core_clean", seed)
             if "core_degtrained" in args.methods:
                 tc = harness.build_train_cues(n=args.n_train_degraded, seed=seed,
                                               degradations=degradations)
@@ -357,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
                     tc, img_tr, aud_tr, means, args, seed, tracker)
                 fit_seconds["core_degtrained"] = time.perf_counter() - t0
                 methods["core_degtrained"] = CoreMethod(core, means, args)
+                _maybe_save(core, args, "core_degtrained", seed)
 
             seed_rows: list[dict] = []
             convergence: dict[str, dict] = {}

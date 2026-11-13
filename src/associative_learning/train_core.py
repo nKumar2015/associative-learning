@@ -57,6 +57,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--init-gain", type=float, default=config.CORE_INIT_GAIN)
     p.add_argument("--hidden", type=int, default=0,
                    help="free hidden units appended to the joint state (0 = none)")
+    p.add_argument("--hidden-act", choices=("hardsig", "tanh"), default="hardsig",
+                   help="hidden-unit activation (tanh stays ~linear at this scale)")
     p.add_argument("--bptt-steps", type=int, default=40)
     p.add_argument("--eig-floor", default="auto",
                    help="lower bound on W's eigenvalues, enforced after every step: "
@@ -130,7 +132,8 @@ def main() -> int:
 
     # --- model -----------------------------------------------------------
     key = jax.random.PRNGKey(args.seed)
-    core = eqprop.init_core(key, gain=args.init_gain, n_hidden=args.hidden)
+    core = eqprop.init_core(key, gain=args.init_gain, n_hidden=args.hidden,
+                            hidden_act=args.hidden_act)
     optimizer = optax.adamw(
         learning_rate=args.lr, weight_decay=args.weight_decay
     )
@@ -150,7 +153,7 @@ def main() -> int:
         "init_gain": args.init_gain,
         "eig_floor": eig_floor(args.eig_floor, args.eta) if args.algo == "eqprop" else None,
         "energy": args.energy, "bptt_steps": args.bptt_steps,
-        "state_dim": eqprop.N + args.hidden, "hidden": args.hidden,
+        "state_dim": eqprop.N + args.hidden, "hidden": args.hidden, "hidden_act": args.hidden_act,
         "embedding_dim": config.EMBEDDING_DIM,
         "pooling": config.POOLING, "audio_mask_padding": config.AUDIO_MASK_PADDING,
         "prep": "mean-centre + l2 (train stats)",
