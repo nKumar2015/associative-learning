@@ -7,6 +7,7 @@ same Volume as `modal_build_cues.py` (so every cue must already be cached there)
 and writes `results/<out>.json` and the trained core into the Volume.
 
     uv run --with modal modal run experiments/modal_core.py --sweep hardsig
+    uv run --with modal modal run --detach experiments/modal_core.py --sweep hardsig4 --spawn
     uv run --with modal modal volume get --force associative-learning-data /results/core results/modal/
     uv run --with modal modal volume get --force associative-learning-data /checkpoints checkpoints/
 
@@ -45,6 +46,9 @@ HARDSIG_C = [*HARDSIG_A, "--eta", "0.15", "--max-iters", "800", "--steps", "4000
 # Config D: C with a cosine learning-rate schedule (round 2's loss plateaued, noisy).
 HARDSIG_D = [*HARDSIG_C, "--lr-schedule", "cosine"]
 
+# Config E: D with batch 512 and 8k steps (round 3's two best seed-0 variants).
+HARDSIG_E = [*HARDSIG_D, "--batch", "512", "--steps", "8000"]
+
 SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
     "smoke": [("core_modal_smoke", [*HARDSIG_A, "--seeds", "0", "--steps", "20",
                                     "--hidden", "64"])],
@@ -73,6 +77,11 @@ SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
         ("core_hsD_h1024", [*HARDSIG_D, "--seeds", "0", "--hidden", "1024"]),
         ("core_hsD_8k", [*HARDSIG_D, "--seeds", "0", "--steps", "8000"]),
     ],
+    # Round 4: combine batch 512 + 8k steps; ~4.5 h per container.
+    "hardsig4": [
+        *((f"core_hsE_s{s}", [*HARDSIG_E, "--seeds", str(s)]) for s in (0, 1, 2)),
+        ("core_hsE_lr6e-4", [*HARDSIG_E, "--seeds", "0", "--lr", "6e-4"]),
+    ],
 }
 
 image = (
@@ -89,7 +98,7 @@ volume = modal.Volume.from_name(VOLUME)
 
 # A10G first; L4 as fallback. max_containers=10 is the account's GPU limit.
 @app.function(gpu=["A10G", "L4"], cpu=4.0, max_containers=10, memory=16384,
-              volumes={"/vol": volume}, timeout=6 * 3600)
+              volumes={"/vol": volume}, timeout=12 * 3600)
 def run(out: str, argv: list[str]) -> dict:
     import sys
 
@@ -105,12 +114,19 @@ def run(out: str, argv: list[str]) -> dict:
 
 
 @app.local_entrypoint()
-def main(sweep: str = "hardsig", only: str = "") -> None:
+def main(sweep: str = "hardsig", only: str = "", spawn: bool = False) -> None:
+    """`--spawn` (with `modal run --detach`) submits the jobs and exits, so the
+    sweep keeps running if this machine disconnects; otherwise wait for results."""
     jobs = SWEEPS[sweep]
     if only:
         keep = set(only.split(","))
         jobs = [j for j in jobs if j[0] in keep]
     print(f"launching {len(jobs)} containers: {[j[0] for j in jobs]}")
+    if spawn:
+        for out, argv in jobs:
+            print(f"spawned {out}: {run.spawn(out, argv).object_id}")
+        print(f"detached; pull later with: modal volume get --force {VOLUME} /results/core results/modal/")
+        return
     for res in run.starmap(jobs, return_exceptions=True, order_outputs=False):
         print(f"FAILED: {res!r}" if isinstance(res, BaseException) else res)
     print(f"pull with: modal volume get --force {VOLUME} /results/core results/modal/")
