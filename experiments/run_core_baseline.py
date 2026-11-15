@@ -83,6 +83,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     # --- core (defaults match train_core.py) ----------------------------------
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--batch", type=int, default=128)
+    p.add_argument("--clean-frac", type=float, default=0.0,
+                   help="core_degtrained: fraction of each batch whose source cue is a "
+                        "clean train item (from the full clean set). Clean cues are only "
+                        "~4%% of the degraded train cues otherwise")
     p.add_argument("--beta", type=float, default=config.CORE_BETA)
     p.add_argument("--eta", type=float, default=config.CORE_ETA)
     p.add_argument("--lr", type=float, default=config.CORE_LR)
@@ -129,7 +133,7 @@ def _split_degradations(names: list[str]) -> dict[str, tuple[str, ...]]:
 def _core_cfg(args: argparse.Namespace) -> dict:
     return {
         "steps": args.steps, "batch": args.batch, "beta": args.beta, "eta": args.eta,
-        "lr": args.lr, "lr_schedule": args.lr_schedule, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
+        "lr": args.lr, "lr_schedule": args.lr_schedule, "clean_frac": args.clean_frac, "weight_decay": args.weight_decay, "max_iters": args.max_iters,
         "tol": args.tol, "init_gain": args.init_gain, "energy": args.energy,
         "symmetric": not args.no_symmetric, "state_dim": eqprop.N + args.hidden,
         "hidden": args.hidden, "hidden_act": args.hidden_act,
@@ -265,9 +269,16 @@ def fit_degtrained(tc, img_tr, aud_tr, means, args, seed, tracker):
     img_d = _as_embeddings(prep.apply_prep(tc.image, means.image_mean), tc.image_y)
     aud_d = _as_embeddings(prep.apply_prep(tc.audio, means.audio_mean), tc.audio_y)
 
+    n_clean = int(round(args.clean_frac * args.batch))
+
     def next_batch(rng):
-        src_ia, tgt_ia, _ = data.sample_pairs(img_d, aud_c, n=args.batch, rng=rng)
-        tgt_ai, src_ai, _ = data.sample_pairs(img_c, aud_d, n=args.batch, rng=rng)
+        src_ia, tgt_ia, _ = data.sample_pairs(img_d, aud_c, n=args.batch - n_clean, rng=rng)
+        tgt_ai, src_ai, _ = data.sample_pairs(img_c, aud_d, n=args.batch - n_clean, rng=rng)
+        if n_clean:
+            ci, ca, _ = data.sample_pairs(img_c, aud_c, n=n_clean, rng=rng)
+            ci2, ca2, _ = data.sample_pairs(img_c, aud_c, n=n_clean, rng=rng)
+            src_ia, tgt_ia = np.concatenate([src_ia, ci]), np.concatenate([tgt_ia, ca])
+            tgt_ai, src_ai = np.concatenate([tgt_ai, ci2]), np.concatenate([src_ai, ca2])
         return tuple(jnp.asarray(args.scale * a, dtype=jnp.float32)
                      for a in (src_ia, tgt_ia, src_ai, tgt_ai))
     return _train(next_batch, True, args, seed, tracker, "core_degtrained/")

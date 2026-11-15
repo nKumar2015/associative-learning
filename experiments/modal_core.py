@@ -49,6 +49,10 @@ HARDSIG_D = [*HARDSIG_C, "--lr-schedule", "cosine"]
 # Config E: D with batch 512 and 8k steps (round 3's two best seed-0 variants).
 HARDSIG_E = [*HARDSIG_D, "--batch", "512", "--steps", "8000"]
 
+# Config F: E with a quarter of each batch drawn from clean train cues (clean
+# sources are only ~4% of the degraded train cues, and E trails on full cues).
+HARDSIG_F = [*HARDSIG_E, "--clean-frac", "0.25"]
+
 SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
     "smoke": [("core_modal_smoke", [*HARDSIG_A, "--seeds", "0", "--steps", "20",
                                     "--hidden", "64"])],
@@ -81,6 +85,13 @@ SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
     "hardsig4": [
         *((f"core_hsE_s{s}", [*HARDSIG_E, "--seeds", str(s)]) for s in (0, 1, 2)),
         ("core_hsE_lr6e-4", [*HARDSIG_E, "--seeds", "0", "--lr", "6e-4"]),
+    ],
+    # Round 5 (seed 0): clean-cue oversampling for the full-cue gap, and combos.
+    "hardsig5": [
+        ("core_hsF_cf10", [*HARDSIG_E, "--seeds", "0", "--clean-frac", "0.1"]),
+        ("core_hsF_s0", [*HARDSIG_F, "--seeds", "0"]),
+        ("core_hsF_lr6e-4", [*HARDSIG_F, "--seeds", "0", "--lr", "6e-4"]),
+        ("core_hsF_h1024", [*HARDSIG_F, "--seeds", "0", "--hidden", "1024"]),
     ],
 }
 
