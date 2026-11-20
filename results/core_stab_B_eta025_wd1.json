@@ -1,0 +1,50 @@
+{
+  "name": "core_stab_B_eta025_wd1",
+  "updated_utc": "2026-11-12T19:52:06.681342+00:00",
+  "git_sha": "9c75864",
+  "config": {
+    "image_encoder": "google/vit-base-patch16-224",
+    "audio_encoder": "MIT/ast-finetuned-audioset-10-10-0.4593",
+    "embedding_dim": 768,
+    "pooling": "mean",
+    "audio_mask_padding": true,
+    "split_seed": 0,
+    "test_speakers": 12
+  },
+  "metrics": {
+    "n_steps": 2000,
+    "n_pairs_seen": 256000,
+    "final_loss": 0.8665634393692017,
+    "spectral_radius": 7.248024106042376,
+    "acc_img2aud": 0.9135,
+    "acc_aud2img": 0.914,
+    "iters_free": 132.9375,
+    "iters_nudged": 131.125,
+    "diverged_frac": 0.4140625,
+    "energy_free": 0.7519451975822449,
+    "energy_nudged": 0.7550311088562012,
+    "grad_signal": 0.07866064459085464,
+    "beta": 0.1
+  },
+  "config_overrides": {
+    "steps": 2000,
+    "batch": 128,
+    "seed": 0,
+    "algo": "eqprop",
+    "symmetric": true,
+    "beta": 0.1,
+    "eta": 0.25,
+    "lr": 0.0003,
+    "weight_decay": 1.0,
+    "max_iters": 200,
+    "tol": 1e-05,
+    "init_gain": 0.3,
+    "energy": "tanh",
+    "bptt_steps": 40,
+    "state_dim": 1536,
+    "embedding_dim": 768,
+    "pooling": "mean",
+    "audio_mask_padding": true,
+    "prep": "mean-centre + l2 (train stats)"
+  }
+}
