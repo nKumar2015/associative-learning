@@ -61,6 +61,10 @@ class InfoNCEConfig:
     lr: float = 1e-3
     weight_decay: float = 1e-4
     tau_init: float = 0.07   # CLIP's initial temperature
+    lr_schedule: str = "constant"  # or "cosine": 5% linear warmup, cosine decay to 0
+    # infonce_degtrained: share of each batch drawn from clean train pairs (as the core's
+    # --clean-frac); clean cues are otherwise ~4% of the degraded train cues.
+    clean_frac: float = 0.0
     positives: str = "label"
     decode: str = "retrieval"
     bank_size: int = 10_000  # clean train items per modality for the decode
@@ -74,6 +78,10 @@ class InfoNCEConfig:
             raise ValueError(f"positives must be one of {POSITIVES}, got {self.positives!r}")
         if self.decode not in DECODES:
             raise ValueError(f"decode must be one of {DECODES}, got {self.decode!r}")
+        if self.lr_schedule not in ("constant", "cosine"):
+            raise ValueError(f"lr_schedule must be constant or cosine, got {self.lr_schedule!r}")
+        if not 0.0 <= self.clean_frac < 1.0:
+            raise ValueError(f"clean_frac must be in [0, 1), got {self.clean_frac}")
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -219,14 +227,24 @@ def _train(
     cfg: InfoNCEConfig,
     tracker=None,
     tag: str = "",
+    clean: tuple[data.Embeddings, data.Embeddings] | None = None,
 ) -> tuple[dict, list[dict]]:
-    """Adam(W) on the mean InfoNCE loss over one batch per (image, audio) stream."""
+    """Adam(W) on the mean InfoNCE loss over one batch per (image, audio) stream.
+
+    With `clean` and `cfg.clean_frac` > 0, that share of every stream's batch is
+    replaced by clean (image, audio) pairs.
+    """
     rng = np.random.default_rng(cfg.seed)
     params = jax.jit(lambda k: init_params(k, cfg))(jax.random.PRNGKey(cfg.seed))
     # No weight decay on the temperature.
     mask = jax.tree.map(lambda _: True, params)
     mask["log_tau"] = False
-    opt = optax.adamw(cfg.lr, weight_decay=cfg.weight_decay, mask=mask)
+    lr = cfg.lr
+    if cfg.lr_schedule == "cosine":
+        lr = optax.warmup_cosine_decay_schedule(
+            0.0, cfg.lr, warmup_steps=max(1, cfg.steps // 20), decay_steps=cfg.steps)
+    opt = optax.adamw(lr, weight_decay=cfg.weight_decay, mask=mask)
+    n_clean = int(round(cfg.clean_frac * cfg.batch)) if clean is not None else 0
     opt_state = jax.jit(opt.init)(params)
     positives = cfg.positives
 
@@ -244,7 +262,11 @@ def _train(
 
     history: list[dict] = []
     for t in range(1, cfg.steps + 1):
-        batches = [data.sample_pairs(img, aud, cfg.batch, rng) for img, aud in streams]
+        batches = [data.sample_pairs(img, aud, cfg.batch - n_clean, rng) for img, aud in streams]
+        if n_clean:
+            batches = [tuple(np.concatenate([u, v]) for u, v in
+                             zip(b, data.sample_pairs(*clean, n_clean, rng), strict=True))
+                       for b in batches]
         xi = jnp.asarray(np.stack([b[0] for b in batches]), dtype=jnp.float32)
         xa = jnp.asarray(np.stack([b[1] for b in batches]), dtype=jnp.float32)
         lab = jnp.asarray(np.stack([b[2] for b in batches]))
@@ -331,5 +353,6 @@ def fit_degtrained(
         (_as_embeddings(Xi_deg_n, yi_deg), _as_embeddings(Ya_n, ya)),
         (_as_embeddings(Xi_n, yi), _as_embeddings(Ya_deg_n, ya_deg)),
     ]
-    params, hist = _train(streams, cfg, tracker, tag="infonce_degtrained/")
+    params, hist = _train(streams, cfg, tracker, tag="infonce_degtrained/",
+                          clean=(_as_embeddings(Xi_n, yi), _as_embeddings(Ya_n, ya)))
     return _finish(params, hist, p, Xi_n, yi, Ya_n, ya, cfg)

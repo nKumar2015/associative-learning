@@ -1,0 +1,3491 @@
+{
+  "name": "infonce_tune_I13",
+  "updated_utc": "2026-11-20T22:15:10.911820+00:00",
+  "git_sha": "a1fc673",
+  "config": {
+    "image_encoder": "google/vit-base-patch16-224",
+    "audio_encoder": "MIT/ast-finetuned-audioset-10-10-0.4593",
+    "embedding_dim": 768,
+    "pooling": "mean",
+    "audio_mask_padding": true,
+    "split_seed": 0,
+    "test_speakers": 12
+  },
+  "methods": [
+    "infonce_degtrained"
+  ],
+  "n_image": 1000,
+  "n_audio": 1000,
+  "full": false,
+  "seeds": [
+    0
+  ],
+  "retain": [
+    1.0,
+    0.75,
+    0.5,
+    0.25,
+    0.1
+  ],
+  "degradations": {
+    "image": [
+      "patch",
+      "occlusion",
+      "pixel",
+      "noise"
+    ],
+    "audio": [
+      "time",
+      "truncation",
+      "freq"
+    ]
+  },
+  "n_train_degraded": 3000,
+  "train_retain": [
+    1.0,
+    0.75,
+    0.5,
+    0.25,
+    0.1
+  ],
+  "train_seed_offset": 10000,
+  "model": {
+    "dim": 128,
+    "hidden": 512,
+    "steps": 16000,
+    "batch": 512,
+    "lr": 0.003,
+    "weight_decay": 0.0001,
+    "tau_init": 0.07,
+    "lr_schedule": "cosine",
+    "clean_frac": 0.25,
+    "positives": "label",
+    "decode": "retrieval",
+    "bank_size": 10000,
+    "ridge_lam": 10.0,
+    "log_every": 100
+  },
+  "floor": {
+    "chance": 0.1
+  },
+  "std_ddof": 1,
+  "aggregate": [
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.985,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.849,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.845,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.659,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.651,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.929,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.926,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.93,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.928,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.88,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.88,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.707,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.7,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.909,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.907,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.649,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.638,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.448,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.432,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.834,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.833,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.84,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.842,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.654,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.652,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.497,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.483,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.814,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.81,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.412,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.399,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.249,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.239,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.629,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.624,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.594,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.586,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.454,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.444,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.255,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.244,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.584,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.575,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.25,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.249,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.107,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.107,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.412,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.409,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.297,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "noise",
+      "impute": "none",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.298,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.302,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "patch",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.301,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.107,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "occlusion",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.107,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.419,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "pixel",
+      "impute": "mean",
+      "direction": "img2aud",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.409,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 1.0,
+      "acc": 0.979,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.874,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.869,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.968,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.967,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.947,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.943,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.926,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.923,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.973,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.971,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.75,
+      "acc": 0.947,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.75,
+      "acc": 0.946,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.765,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.762,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.893,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.889,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.864,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.867,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.821,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.822,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.905,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.907,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.5,
+      "acc": 0.866,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.5,
+      "acc": 0.865,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.624,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.622,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.631,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.626,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.711,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.706,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.68,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.682,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.648,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.633,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.25,
+      "acc": 0.717,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.25,
+      "acc": 0.715,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.44,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.444,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.281,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.269,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.54,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "none",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.533,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.498,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "time",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.492,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.259,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "truncation",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.249,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "centroid",
+      "r": 0.1,
+      "acc": 0.574,
+      "std": 0.0,
+      "n_seeds": 1
+    },
+    {
+      "method": "infonce_degtrained",
+      "degradation": "freq",
+      "impute": "mean",
+      "direction": "aud2img",
+      "metric": "nn",
+      "r": 0.1,
+      "acc": 0.566,
+      "std": 0.0,
+      "n_seeds": 1
+    }
+  ],
+  "per_seed": {
+    "0": {
+      "sanity": {},
+      "fit_seconds": {
+        "infonce_degtrained": 495.0135868140005
+      },
+      "history": {
+        "infonce_degtrained": [
+          {
+            "step": 100,
+            "loss": 5.440422058105469,
+            "tau": 0.07034174400980646
+          },
+          {
+            "step": 200,
+            "loss": 5.198067665100098,
+            "tau": 0.0708777744324722
+          },
+          {
+            "step": 300,
+            "loss": 5.087761878967285,
+            "tau": 0.07202556127612736
+          },
+          {
+            "step": 400,
+            "loss": 5.058529853820801,
+            "tau": 0.07362142122861423
+          },
+          {
+            "step": 500,
+            "loss": 5.052738666534424,
+            "tau": 0.0756715369273872
+          },
+          {
+            "step": 600,
+            "loss": 5.102561950683594,
+            "tau": 0.07824855517571698
+          },
+          {
+            "step": 700,
+            "loss": 4.996599197387695,
+            "tau": 0.08164371759351961
+          },
+          {
+            "step": 800,
+            "loss": 4.973964214324951,
+            "tau": 0.08565754750538378
+          },
+          {
+            "step": 900,
+            "loss": 4.948015213012695,
+            "tau": 0.08990987782871171
+          },
+          {
+            "step": 1000,
+            "loss": 4.89227294921875,
+            "tau": 0.09389190770989131
+          },
+          {
+            "step": 1100,
+            "loss": 4.98813533782959,
+            "tau": 0.0977452362094049
+          },
+          {
+            "step": 1200,
+            "loss": 4.921360015869141,
+            "tau": 0.10128674854563015
+          },
+          {
+            "step": 1300,
+            "loss": 4.8800554275512695,
+            "tau": 0.10503270156264961
+          },
+          {
+            "step": 1400,
+            "loss": 4.872010707855225,
+            "tau": 0.10825601481161297
+          },
+          {
+            "step": 1500,
+            "loss": 4.8372392654418945,
+            "tau": 0.11120153060660472
+          },
+          {
+            "step": 1600,
+            "loss": 4.852427005767822,
+            "tau": 0.11326711382324323
+          },
+          {
+            "step": 1700,
+            "loss": 4.811337947845459,
+            "tau": 0.11519889274391454
+          },
+          {
+            "step": 1800,
+            "loss": 4.833652019500732,
+            "tau": 0.11712996268031327
+          },
+          {
+            "step": 1900,
+            "loss": 4.809073448181152,
+            "tau": 0.11815697596193954
+          },
+          {
+            "step": 2000,
+            "loss": 4.839822769165039,
+            "tau": 0.11976139450132596
+          },
+          {
+            "step": 2100,
+            "loss": 4.7818284034729,
+            "tau": 0.12089676962441606
+          },
+          {
+            "step": 2200,
+            "loss": 4.783489227294922,
+            "tau": 0.1218520922243074
+          },
+          {
+            "step": 2300,
+            "loss": 4.723746299743652,
+            "tau": 0.12296869923842205
+          },
+          {
+            "step": 2400,
+            "loss": 4.769500732421875,
+            "tau": 0.12288628458886078
+          },
+          {
+            "step": 2500,
+            "loss": 4.736157417297363,
+            "tau": 0.12410873478347792
+          },
+          {
+            "step": 2600,
+            "loss": 4.728567123413086,
+            "tau": 0.12391173427543098
+          },
+          {
+            "step": 2700,
+            "loss": 4.721856594085693,
+            "tau": 0.12474628173515834
+          },
+          {
+            "step": 2800,
+            "loss": 4.748472213745117,
+            "tau": 0.12471734628973286
+          },
+          {
+            "step": 2900,
+            "loss": 4.696806907653809,
+            "tau": 0.12486834240441456
+          },
+          {
+            "step": 3000,
+            "loss": 4.708888053894043,
+            "tau": 0.12542393934293555
+          },
+          {
+            "step": 3100,
+            "loss": 4.728840351104736,
+            "tau": 0.12531956013608692
+          },
+          {
+            "step": 3200,
+            "loss": 4.7475080490112305,
+            "tau": 0.1256481158921285
+          },
+          {
+            "step": 3300,
+            "loss": 4.694530487060547,
+            "tau": 0.12523903355225727
+          },
+          {
+            "step": 3400,
+            "loss": 4.71962833404541,
+            "tau": 0.12513603144504698
+          },
+          {
+            "step": 3500,
+            "loss": 4.6789093017578125,
+            "tau": 0.125031712978947
+          },
+          {
+            "step": 3600,
+            "loss": 4.657975196838379,
+            "tau": 0.12520855090454414
+          },
+          {
+            "step": 3700,
+            "loss": 4.7136454582214355,
+            "tau": 0.12502145879958332
+          },
+          {
+            "step": 3800,
+            "loss": 4.655732154846191,
+            "tau": 0.12452095317915743
+          },
+          {
+            "step": 3900,
+            "loss": 4.633920669555664,
+            "tau": 0.12428551183659123
+          },
+          {
+            "step": 4000,
+            "loss": 4.666328430175781,
+            "tau": 0.12435033386454014
+          },
+          {
+            "step": 4100,
+            "loss": 4.699889183044434,
+            "tau": 0.12455581189711044
+          },
+          {
+            "step": 4200,
+            "loss": 4.668200969696045,
+            "tau": 0.12400618923687481
+          },
+          {
+            "step": 4300,
+            "loss": 4.677238941192627,
+            "tau": 0.12383158088956557
+          },
+          {
+            "step": 4400,
+            "loss": 4.659102439880371,
+            "tau": 0.12392449744805865
+          },
+          {
+            "step": 4500,
+            "loss": 4.674654006958008,
+            "tau": 0.12360619528031812
+          },
+          {
+            "step": 4600,
+            "loss": 4.613826751708984,
+            "tau": 0.12430379611006384
+          },
+          {
+            "step": 4700,
+            "loss": 4.608827114105225,
+            "tau": 0.1233663949326164
+          },
+          {
+            "step": 4800,
+            "loss": 4.641392707824707,
+            "tau": 0.12304450968575005
+          },
+          {
+            "step": 4900,
+            "loss": 4.624667167663574,
+            "tau": 0.12332016661080106
+          },
+          {
+            "step": 5000,
+            "loss": 4.665229797363281,
+            "tau": 0.12293448986544468
+          },
+          {
+            "step": 5100,
+            "loss": 4.609950065612793,
+            "tau": 0.12200212086254494
+          },
+          {
+            "step": 5200,
+            "loss": 4.618451118469238,
+            "tau": 0.12196692997634931
+          },
+          {
+            "step": 5300,
+            "loss": 4.654364585876465,
+            "tau": 0.12114343760738333
+          },
+          {
+            "step": 5400,
+            "loss": 4.625438690185547,
+            "tau": 0.12127073337862958
+          },
+          {
+            "step": 5500,
+            "loss": 4.605653762817383,
+            "tau": 0.12108519491176856
+          },
+          {
+            "step": 5600,
+            "loss": 4.616360664367676,
+            "tau": 0.12085195655591832
+          },
+          {
+            "step": 5700,
+            "loss": 4.614118576049805,
+            "tau": 0.121125185023735
+          },
+          {
+            "step": 5800,
+            "loss": 4.623908042907715,
+            "tau": 0.12074461689122185
+          },
+          {
+            "step": 5900,
+            "loss": 4.700069904327393,
+            "tau": 0.11980468919085294
+          },
+          {
+            "step": 6000,
+            "loss": 4.592499732971191,
+            "tau": 0.12021092326588022
+          },
+          {
+            "step": 6100,
+            "loss": 4.601000785827637,
+            "tau": 0.11976567757913914
+          },
+          {
+            "step": 6200,
+            "loss": 4.5708465576171875,
+            "tau": 0.119891554204455
+          },
+          {
+            "step": 6300,
+            "loss": 4.6148905754089355,
+            "tau": 0.1199806276016124
+          },
+          {
+            "step": 6400,
+            "loss": 4.5940961837768555,
+            "tau": 0.11885501804391577
+          },
+          {
+            "step": 6500,
+            "loss": 4.607537269592285,
+            "tau": 0.11888429402249567
+          },
+          {
+            "step": 6600,
+            "loss": 4.633750915527344,
+            "tau": 0.11822711393745271
+          },
+          {
+            "step": 6700,
+            "loss": 4.602079391479492,
+            "tau": 0.11770488448148982
+          },
+          {
+            "step": 6800,
+            "loss": 4.580417156219482,
+            "tau": 0.11740616838305108
+          },
+          {
+            "step": 6900,
+            "loss": 4.566123962402344,
+            "tau": 0.11762089374666258
+          },
+          {
+            "step": 7000,
+            "loss": 4.588445663452148,
+            "tau": 0.1175891533468616
+          },
+          {
+            "step": 7100,
+            "loss": 4.5933403968811035,
+            "tau": 0.11708989578320511
+          },
+          {
+            "step": 7200,
+            "loss": 4.584576606750488,
+            "tau": 0.11670505984478426
+          },
+          {
+            "step": 7300,
+            "loss": 4.536067485809326,
+            "tau": 0.11648628512715631
+          },
+          {
+            "step": 7400,
+            "loss": 4.506640434265137,
+            "tau": 0.11574551414235643
+          },
+          {
+            "step": 7500,
+            "loss": 4.594508171081543,
+            "tau": 0.11541167241699266
+          },
+          {
+            "step": 7600,
+            "loss": 4.594135761260986,
+            "tau": 0.11519375679937434
+          },
+          {
+            "step": 7700,
+            "loss": 4.582829475402832,
+            "tau": 0.11500726033057437
+          },
+          {
+            "step": 7800,
+            "loss": 4.583227157592773,
+            "tau": 0.11504773917709683
+          },
+          {
+            "step": 7900,
+            "loss": 4.536862373352051,
+            "tau": 0.11472105201685216
+          },
+          {
+            "step": 8000,
+            "loss": 4.5976643562316895,
+            "tau": 0.11378074849696594
+          },
+          {
+            "step": 8100,
+            "loss": 4.506035327911377,
+            "tau": 0.11350146213050939
+          },
+          {
+            "step": 8200,
+            "loss": 4.56328821182251,
+            "tau": 0.11346463827845357
+          },
+          {
+            "step": 8300,
+            "loss": 4.540816307067871,
+            "tau": 0.11319066152085772
+          },
+          {
+            "step": 8400,
+            "loss": 4.529721260070801,
+            "tau": 0.11339616308785994
+          },
+          {
+            "step": 8500,
+            "loss": 4.565893173217773,
+            "tau": 0.11270946092326911
+          },
+          {
+            "step": 8600,
+            "loss": 4.545868396759033,
+            "tau": 0.11238091956556719
+          },
+          {
+            "step": 8700,
+            "loss": 4.535171985626221,
+            "tau": 0.1122081795136397
+          },
+          {
+            "step": 8800,
+            "loss": 4.534811019897461,
+            "tau": 0.11166354027862999
+          },
+          {
+            "step": 8900,
+            "loss": 4.5248260498046875,
+            "tau": 0.1116642058471788
+          },
+          {
+            "step": 9000,
+            "loss": 4.531421661376953,
+            "tau": 0.11125271152717495
+          },
+          {
+            "step": 9100,
+            "loss": 4.5370707511901855,
+            "tau": 0.11072340085247866
+          },
+          {
+            "step": 9200,
+            "loss": 4.536540985107422,
+            "tau": 0.11070447473429443
+          },
+          {
+            "step": 9300,
+            "loss": 4.5638556480407715,
+            "tau": 0.1099238134469945
+          },
+          {
+            "step": 9400,
+            "loss": 4.515493392944336,
+            "tau": 0.11023899486431929
+          },
+          {
+            "step": 9500,
+            "loss": 4.5600266456604,
+            "tau": 0.10959424644741622
+          },
+          {
+            "step": 9600,
+            "loss": 4.5023393630981445,
+            "tau": 0.10911727788682136
+          },
+          {
+            "step": 9700,
+            "loss": 4.526281356811523,
+            "tau": 0.10864562299970794
+          },
+          {
+            "step": 9800,
+            "loss": 4.493654251098633,
+            "tau": 0.10879923346822361
+          },
+          {
+            "step": 9900,
+            "loss": 4.551570892333984,
+            "tau": 0.10845894424947522
+          },
+          {
+            "step": 10000,
+            "loss": 4.551902770996094,
+            "tau": 0.1083161435652631
+          },
+          {
+            "step": 10100,
+            "loss": 4.532898902893066,
+            "tau": 0.10760100464004711
+          },
+          {
+            "step": 10200,
+            "loss": 4.514427185058594,
+            "tau": 0.10761247262427596
+          },
+          {
+            "step": 10300,
+            "loss": 4.526189804077148,
+            "tau": 0.10722107306833686
+          },
+          {
+            "step": 10400,
+            "loss": 4.512448787689209,
+            "tau": 0.1072032823513276
+          },
+          {
+            "step": 10500,
+            "loss": 4.544564247131348,
+            "tau": 0.10696377892426326
+          },
+          {
+            "step": 10600,
+            "loss": 4.509703636169434,
+            "tau": 0.10639859406869251
+          },
+          {
+            "step": 10700,
+            "loss": 4.524065971374512,
+            "tau": 0.10666892215631012
+          },
+          {
+            "step": 10800,
+            "loss": 4.497889518737793,
+            "tau": 0.10619797509329827
+          },
+          {
+            "step": 10900,
+            "loss": 4.521028995513916,
+            "tau": 0.10602889913928629
+          },
+          {
+            "step": 11000,
+            "loss": 4.516396999359131,
+            "tau": 0.1057929778781374
+          },
+          {
+            "step": 11100,
+            "loss": 4.448678016662598,
+            "tau": 0.10559342529093438
+          },
+          {
+            "step": 11200,
+            "loss": 4.494822978973389,
+            "tau": 0.10517536102612572
+          },
+          {
+            "step": 11300,
+            "loss": 4.434683799743652,
+            "tau": 0.10496766324755213
+          },
+          {
+            "step": 11400,
+            "loss": 4.550910949707031,
+            "tau": 0.10465031068619533
+          },
+          {
+            "step": 11500,
+            "loss": 4.503012657165527,
+            "tau": 0.10430409655286736
+          },
+          {
+            "step": 11600,
+            "loss": 4.522181034088135,
+            "tau": 0.10420263461669696
+          },
+          {
+            "step": 11700,
+            "loss": 4.478837966918945,
+            "tau": 0.10399432871776944
+          },
+          {
+            "step": 11800,
+            "loss": 4.502301216125488,
+            "tau": 0.10390305183328861
+          },
+          {
+            "step": 11900,
+            "loss": 4.460588455200195,
+            "tau": 0.10356276657550938
+          },
+          {
+            "step": 12000,
+            "loss": 4.550819396972656,
+            "tau": 0.10341127298134757
+          },
+          {
+            "step": 12100,
+            "loss": 4.460816383361816,
+            "tau": 0.10329048394255765
+          },
+          {
+            "step": 12200,
+            "loss": 4.482047080993652,
+            "tau": 0.1031896389637144
+          },
+          {
+            "step": 12300,
+            "loss": 4.453854560852051,
+            "tau": 0.10292525718949193
+          },
+          {
+            "step": 12400,
+            "loss": 4.471311569213867,
+            "tau": 0.10292486456154364
+          },
+          {
+            "step": 12500,
+            "loss": 4.4942626953125,
+            "tau": 0.10275560978245357
+          },
+          {
+            "step": 12600,
+            "loss": 4.52402925491333,
+            "tau": 0.10242125570743896
+          },
+          {
+            "step": 12700,
+            "loss": 4.489420413970947,
+            "tau": 0.10235202646152525
+          },
+          {
+            "step": 12800,
+            "loss": 4.476474285125732,
+            "tau": 0.10199811840711773
+          },
+          {
+            "step": 12900,
+            "loss": 4.474329948425293,
+            "tau": 0.10185860285768913
+          },
+          {
+            "step": 13000,
+            "loss": 4.468504428863525,
+            "tau": 0.10164087815947495
+          },
+          {
+            "step": 13100,
+            "loss": 4.454806327819824,
+            "tau": 0.1013957658482332
+          },
+          {
+            "step": 13200,
+            "loss": 4.478005409240723,
+            "tau": 0.10131930614748441
+          },
+          {
+            "step": 13300,
+            "loss": 4.490974426269531,
+            "tau": 0.10113091660982824
+          },
+          {
+            "step": 13400,
+            "loss": 4.481973648071289,
+            "tau": 0.10097960975790833
+          },
+          {
+            "step": 13500,
+            "loss": 4.442999362945557,
+            "tau": 0.10099087768078936
+          },
+          {
+            "step": 13600,
+            "loss": 4.471137523651123,
+            "tau": 0.10085932845108533
+          },
+          {
+            "step": 13700,
+            "loss": 4.48859977722168,
+            "tau": 0.10070396203294393
+          },
+          {
+            "step": 13800,
+            "loss": 4.472557544708252,
+            "tau": 0.10046597147613469
+          },
+          {
+            "step": 13900,
+            "loss": 4.422928810119629,
+            "tau": 0.10038556964557345
+          },
+          {
+            "step": 14000,
+            "loss": 4.4651079177856445,
+            "tau": 0.10029851237353764
+          },
+          {
+            "step": 14100,
+            "loss": 4.482403755187988,
+            "tau": 0.10032525070316178
+          },
+          {
+            "step": 14200,
+            "loss": 4.451329231262207,
+            "tau": 0.1002142065723786
+          },
+          {
+            "step": 14300,
+            "loss": 4.51128625869751,
+            "tau": 0.10021635695903598
+          },
+          {
+            "step": 14400,
+            "loss": 4.478150844573975,
+            "tau": 0.10016096338312491
+          },
+          {
+            "step": 14500,
+            "loss": 4.492499828338623,
+            "tau": 0.10002183832851788
+          },
+          {
+            "step": 14600,
+            "loss": 4.458856582641602,
+            "tau": 0.10002744254568874
+          },
+          {
+            "step": 14700,
+            "loss": 4.472438812255859,
+            "tau": 0.09992499461872262
+          },
+          {
+            "step": 14800,
+            "loss": 4.463245391845703,
+            "tau": 0.09984673969426125
+          },
+          {
+            "step": 14900,
+            "loss": 4.477277755737305,
+            "tau": 0.09979852176682256
+          },
+          {
+            "step": 15000,
+            "loss": 4.438414573669434,
+            "tau": 0.09976321798117702
+          },
+          {
+            "step": 15100,
+            "loss": 4.481237411499023,
+            "tau": 0.09976236171028334
+          },
+          {
+            "step": 15200,
+            "loss": 4.4634480476379395,
+            "tau": 0.09975686748025955
+          },
+          {
+            "step": 15300,
+            "loss": 4.480617523193359,
+            "tau": 0.09973427534281891
+          },
+          {
+            "step": 15400,
+            "loss": 4.42939567565918,
+            "tau": 0.09973672455882576
+          },
+          {
+            "step": 15500,
+            "loss": 4.492310047149658,
+            "tau": 0.09972799801526358
+          },
+          {
+            "step": 15600,
+            "loss": 4.444872856140137,
+            "tau": 0.09972588188404011
+          },
+          {
+            "step": 15700,
+            "loss": 4.431427001953125,
+            "tau": 0.09972271965927015
+          },
+          {
+            "step": 15800,
+            "loss": 4.468832015991211,
+            "tau": 0.09972017568656326
+          },
+          {
+            "step": 15900,
+            "loss": 4.420597076416016,
+            "tau": 0.09972084139277794
+          },
+          {
+            "step": 16000,
+            "loss": 4.480947494506836,
+            "tau": 0.09972081761747946
+          }
+        ]
+      },
+      "tau": {
+        "infonce_degtrained": 0.09972081761747946
+      },
+      "rows": [
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.985
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.849
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.845
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.659
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.651
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.929
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.926
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.93
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.928
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.88
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.88
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.707
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.7
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.909
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.907
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.649
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.638
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.448
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.432
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.834
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.833
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.84
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.842
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.654
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.652
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.497
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.483
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.814
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.81
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.412
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.399
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.249
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.239
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.629
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.624
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.594
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.586
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.454
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.444
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.255
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.244
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.584
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.575
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.25
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.249
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.107
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.107
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.412
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.409
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.297
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "noise",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.298
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.302
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "patch",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.301
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.107
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "occlusion",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.107
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "centroid",
+          "acc": 0.419
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "pixel",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "img2aud",
+          "metric": "nn",
+          "acc": 0.409
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 1.0,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 1.0,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.979
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.874
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.869
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.968
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.967
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.947
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.75,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.943
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.926
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.923
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.973
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.971
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.947
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.75,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.946
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.765
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.762
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.893
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.889
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.864
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.5,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.867
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.821
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.822
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.905
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.907
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.866
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.5,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.865
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.624
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.622
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.631
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.626
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.711
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.25,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.706
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.68
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.682
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.648
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.633
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.717
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.25,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.715
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.44
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.444
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.281
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.269
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.54
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.1,
+          "impute": "none",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.533
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.498
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "time",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.492
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.259
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "truncation",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.249
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "centroid",
+          "acc": 0.574
+        },
+        {
+          "method": "infonce_degtrained",
+          "degradation": "freq",
+          "r": 0.1,
+          "impute": "mean",
+          "direction": "aud2img",
+          "metric": "nn",
+          "acc": 0.566
+        }
+      ]
+    }
+  }
+}

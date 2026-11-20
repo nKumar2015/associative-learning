@@ -76,6 +76,9 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--lr", type=float, default=d.lr)
     p.add_argument("--weight-decay", type=float, default=d.weight_decay)
     p.add_argument("--tau-init", type=float, default=d.tau_init)
+    p.add_argument("--lr-schedule", choices=("constant", "cosine"), default=d.lr_schedule)
+    p.add_argument("--clean-frac", type=float, default=d.clean_frac,
+                   help="infonce_degtrained: share of each batch from clean train pairs")
     p.add_argument("--positives", choices=infonce.POSITIVES, default=d.positives,
                    help="label = all same-digit items are positives; diag = plain CLIP")
     p.add_argument("--decode", choices=infonce.DECODES, default=d.decode,
@@ -93,6 +96,7 @@ def _cfg(args: argparse.Namespace, seed: int) -> infonce.InfoNCEConfig:
     return infonce.InfoNCEConfig(
         dim=args.dim, hidden=args.hidden, steps=args.steps, batch=args.batch, lr=args.lr,
         weight_decay=args.weight_decay, tau_init=args.tau_init, positives=args.positives,
+        lr_schedule=args.lr_schedule, clean_frac=args.clean_frac,
         decode=args.decode, bank_size=args.bank_size, seed=seed,
     )
 
