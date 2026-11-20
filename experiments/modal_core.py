@@ -93,6 +93,11 @@ SWEEPS: dict[str, list[tuple[str, list[str]]]] = {
         ("core_hsF_lr6e-4", [*HARDSIG_F, "--seeds", "0", "--lr", "6e-4"]),
         ("core_hsF_h1024", [*HARDSIG_F, "--seeds", "0", "--hidden", "1024"]),
     ],
+    # Round 6: 3-seed confirmation of F + H=1024 (seed 0 is core_hsF_h1024).
+    "hardsig6": [
+        *((f"core_hsF_h1024_s{s}", [*HARDSIG_F, "--seeds", str(s), "--hidden", "1024"])
+          for s in (1, 2)),
+    ],
 }
 
 image = (
